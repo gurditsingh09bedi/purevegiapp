@@ -13,6 +13,7 @@ from ..deps import config, current_user, now, optional_user, require, settings
 from ..domain.order_flow import Status
 from ..domain.settings import RestaurantSettings
 from ..models import STAFF_ROLES, Order, Role, User, utcnow
+from ..ratelimit import limit
 from ..realtime import Outbox, get_outbox
 from ..schemas import OrderCreate, OrderOut, PaymentStart
 from ..security import create_token, decode_token
@@ -30,8 +31,10 @@ def order_out(order: Order, s: RestaurantSettings) -> OrderOut:
     return out
 
 
-def _can_view(order: Order, user: User | None, guest_phone: str | None, order_token: str | None = None,
+def _can_view(order: Order, user: User | None, guest_phone: str | None = None, order_token: str | None = None,
               secret: str | None = None) -> bool:
+    """Staff, the customer's own account, or whoever holds the order's private tracking token.
+    (Looking an order up by phone number was removed: anyone who knew a number could read the address.)"""
     if user and (user.role in STAFF_ROLES or order.user_id == user.id):
         return True
     # Guests (and table guests) track with the order token returned when the order was placed.
@@ -41,11 +44,10 @@ def _can_view(order: Order, user: User | None, guest_phone: str | None, order_to
                 return True
         except jwt.PyJWTError:
             pass
-    # Or with their phone number.
-    return order.user_id is None and bool(guest_phone) and guest_phone == order.customer_phone
+    return False
 
 
-@router.post("/orders", response_model=OrderOut, status_code=201)
+@router.post("/orders", response_model=OrderOut, status_code=201, dependencies=[Depends(limit("orders", 30, 600))])
 def place_order(
     body: OrderCreate,
     db: Session = Depends(get_db),

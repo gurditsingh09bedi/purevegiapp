@@ -16,6 +16,7 @@ from ..domain import delivery, kitchen, slots
 from ..domain.order_flow import Status
 from ..domain.settings import WEEKDAYS, RestaurantSettings
 from ..models import Category, DiningTable, MenuItem, OptionGroup, Order
+from ..ratelimit import limit
 from ..schemas import CategoryOut, QuoteIn, QuoteOut, SlotOut
 from ..security import decode_token
 from ..services import orders as svc
@@ -161,7 +162,7 @@ def delivery_slots(
     ]
 
 
-@router.post("/delivery/quote", response_model=QuoteOut)
+@router.post("/delivery/quote", response_model=QuoteOut, dependencies=[Depends(limit("quote", 120, 600))])
 def delivery_quote(body: QuoteIn, s: RestaurantSettings = Depends(settings)):
     try:
         q = delivery.quote(body.lat, body.lng, s)

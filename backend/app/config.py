@@ -57,6 +57,12 @@ class AppConfig(BaseSettings):
 @lru_cache
 def get_config() -> AppConfig:
     cfg = AppConfig()
-    if cfg.is_prod and (cfg.jwt_secret == "change-me" or cfg.dev_payments):
-        raise RuntimeError("set PV_JWT_SECRET and PV_DEV_PAYMENTS=false in production")
+    if cfg.is_prod:
+        # Refuse to start a live server with test settings.
+        if cfg.jwt_secret == "change-me" or len(cfg.jwt_secret) < 32:
+            raise RuntimeError("set PV_JWT_SECRET to a long random string (32+ characters) in production")
+        if cfg.dev_payments:
+            raise RuntimeError("set PV_DEV_PAYMENTS=false in production")
+        if any("localhost" in o or "127.0.0.1" in o or o == "*" for o in cfg.cors_origins):
+            raise RuntimeError("set PV_CORS_ORIGINS to the real website addresses in production")
     return cfg

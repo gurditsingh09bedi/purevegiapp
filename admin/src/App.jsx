@@ -12,6 +12,7 @@ import Staff from "./pages/Staff.jsx";
 import Driver from "./pages/Driver.jsx";
 import Bookings from "./pages/Bookings.jsx";
 import Till from "./pages/Till.jsx";
+import Security from "./pages/Security.jsx";
 
 const ADMIN = ["owner", "manager"];
 const PAGES = [
@@ -25,6 +26,7 @@ const PAGES = [
   { id: "tables", label: "Tables", roles: ADMIN, el: Tables },
   { id: "staff", label: "Staff", roles: ADMIN, el: Staff },
   { id: "settings", label: "Settings", roles: ADMIN, el: Settings },
+  { id: "security", label: "Security", roles: ["owner"], el: Security },
 ];
 
 function useHash() {

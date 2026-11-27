@@ -124,7 +124,9 @@ export function orderSocket(id, onEvent) {
   let retry;
   const open = () => {
     try {
-      ws = new WebSocket(`${base}/ws/orders/${id}`);
+      // The tracking token (or the customer's login) proves this is their order: the socket carries the driver's position.
+      const token = myOrderTokens.get(id) || auth.token() || "";
+      ws = new WebSocket(`${base}/ws/orders/${id}?token=${encodeURIComponent(token)}`);
     } catch {
       return;
     }

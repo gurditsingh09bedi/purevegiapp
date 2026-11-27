@@ -273,7 +273,9 @@ def seat_booking(booking_id: int, table_id: int | None = None, db: Session = Dep
 
 
 @router.get("/tables/sessions/{session_id}/bill", response_model=BillOut)
-def table_bill(session_id: int, db: Session = Depends(get_db), s: RestaurantSettings = Depends(settings)):
+def table_bill(session_id: int, db: Session = Depends(get_db), s: RestaurantSettings = Depends(settings),
+               _: User = Depends(kitchen_staff)):
+    """Staff only (guests see their bill through the table's QR code instead)."""
     ts = db.get(TableSession, session_id)
     if ts is None:
         raise HTTPException(404, "table not found")

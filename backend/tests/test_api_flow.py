@@ -23,6 +23,9 @@ def client(tmp_path, monkeypatch):
     from app import config, db, deps, seed
 
     config.get_config.cache_clear()
+    from app import ratelimit
+
+    ratelimit.reset_all()
     db.init_engine()
     seed.run("owner@purevegi.co.uk", "owner-pass-123")
     from app.main import app
@@ -493,3 +496,53 @@ def test_busy_meter_special_and_reviews(client):
     app.dependency_overrides[deps.now] = lambda: FROZEN + timedelta(days=1)
     assert c.get("/restaurant").json()["special"] is None  # only on its day
     assert c.patch("/admin/settings", headers=owner, json={"reviews": [{"name": "X", "rating": 9, "text": "y"}]}).status_code == 422
+
+
+def test_security_basics(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    # A table bill by session number is staff-only (guests use their table's QR code)
+    qr = c.get("/admin/tables", headers=owner).json()[0]["qr_url"].split("/t/")[1]
+    c.post("/orders", json={"type": "dine_in", "table_token": qr, "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
+    sid = c.get(f"/tables/qr/{qr}/bill").json()["table_session_id"]
+    assert c.get(f"/tables/sessions/{sid}/bill").status_code == 401
+    assert c.get(f"/tables/sessions/{sid}/bill", headers=owner).status_code == 200
+    # Knowing someone's phone number no longer opens their order
+    at_time(EVENING)
+    o = c.post("/orders", json={"type": "delivery", "customer_name": "A", "customer_phone": "07700900999",
+                                "items": [{"menu_item_id": plain_item(c), "quantity": 1}], "address": ADDRESS}).json()
+    assert c.get(f"/orders/{o['id']}", headers={"X-Guest-Phone": "07700900999"}).status_code == 404
+    # Silly tips and huge baskets are refused
+    greedy = {"type": "collection", "customer_name": "A", "customer_phone": "07700900999", "tip_pence": 10_000_000,
+              "items": [{"menu_item_id": plain_item(c), "quantity": 1}]}
+    assert c.post("/orders", json=greedy).status_code == 422
+    # Password guessing is slowed down
+    codes = [c.post("/auth/login", json={"email": "owner@purevegi.co.uk", "password": "guess"}).status_code for _ in range(12)]
+    assert codes[0] == 401 and codes[-1] == 429
+    r = c.get("/menu")
+    assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
+
+
+def test_security_monitor(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    r = c.post("/admin/staff", headers=owner, json={"name": "Mana", "email": "mana@purevegi.co.uk",
+                                                    "password": "a-long-unusual-pass-77", "role": "manager"})
+    assert r.status_code == 201, r.text
+    manager = login(c, "mana@purevegi.co.uk", "a-long-unusual-pass-77")
+    assert c.get("/admin/monitor").status_code == 401
+    assert c.get("/admin/monitor", headers=manager).status_code == 403  # owner only
+    c.post("/auth/login", json={"email": "owner@purevegi.co.uk", "password": "guess"})
+    r = c.get("/admin/monitor", headers=owner)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    checks = {x["name"]: x for x in data["checks"]}
+    assert len(checks) >= 25
+    assert checks["Strong passwords"]["status"] == "fail"  # the test owner password is on the easy list
+    assert "(owner)" in checks["Strong passwords"]["detail"]
+    assert checks["Speed limiter working"]["status"] == "ok"
+    assert checks["Silly amounts refused"]["status"] == "ok"
+    assert checks["Database"]["status"] == "ok"
+    assert checks["Wrong passwords (last hour)"]["detail"].startswith("1 ")
+    assert any(e["kind"] == "login_failed" and "***@" in e["who"] for e in data["events"])
+    assert sum(data["summary"].values()) == len(data["checks"])

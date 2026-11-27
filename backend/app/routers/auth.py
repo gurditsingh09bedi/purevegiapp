@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,6 +8,7 @@ from ..config import AppConfig
 from ..db import get_db
 from ..deps import config, current_user, now
 from ..models import Device, Notification, User
+from ..ratelimit import client_ip, hit, limit, note
 from ..schemas import DeviceIn, LoginIn, RegisterIn, TokenOut, UserOut
 from ..security import create_token, hash_password, verify_password
 
@@ -18,7 +19,7 @@ def _token(user: User, cfg: AppConfig) -> TokenOut:
     return TokenOut(access_token=create_token(str(user.id), cfg.jwt_secret, cfg.jwt_minutes), role=user.role)
 
 
-@router.post("/register", response_model=TokenOut, status_code=201)
+@router.post("/register", response_model=TokenOut, status_code=201, dependencies=[Depends(limit("register", 10, 3600))])
 def register(body: RegisterIn, db: Session = Depends(get_db), cfg: AppConfig = Depends(config)):
     email = body.email.lower()
     if db.scalar(select(User).where(User.email == email)):
@@ -36,11 +37,16 @@ def register(body: RegisterIn, db: Session = Depends(get_db), cfg: AppConfig = D
 
 
 @router.post("/login", response_model=TokenOut)
-def login(body: LoginIn, db: Session = Depends(get_db), cfg: AppConfig = Depends(config)):
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db), cfg: AppConfig = Depends(config)):
+    # Password guessing: 60 tries per 10 min from one address, and 10 per 15 min for one account.
+    hit(f"login-ip:{client_ip(request)}", 60, 600)
+    hit(f"login-email:{body.email.lower()}", 10, 900)
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
+        note("login_failed", f"{body.email.lower()} from {client_ip(request)}")
         raise HTTPException(401, "wrong email or password")
     if not user.is_active:
+        note("login_disabled", f"{body.email.lower()} from {client_ip(request)}")
         raise HTTPException(403, "this account is disabled")
     return _token(user, cfg)
 

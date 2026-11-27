@@ -10,7 +10,7 @@ from . import models  # noqa: F401  (registers tables)
 from .config import get_config
 from .db import Base, get_engine
 from .realtime import hub, keepalive
-from .routers import admin, auth, dine_in, orders, public, push, staff
+from .routers import admin, auth, dine_in, monitor, orders, public, push, staff
 from .security import decode_token
 
 
@@ -56,16 +56,36 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Pure Vegi API", version="0.1.0", lifespan=lifespan)
+_prod = get_config().is_prod
+# The interactive API docs are handy in testing but tell attackers every endpoint: off when live.
+app = FastAPI(title="Pure Vegi API", version="0.1.0", lifespan=lifespan,
+              docs_url=None if _prod else "/docs", redoc_url=None, openapi_url=None if _prod else "/openapi.json")
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Standard protective headers on every API response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)")
+    if _prod:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith(("/auth", "/admin", "/orders", "/me", "/till", "/kitchen", "/driver", "/tables")):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_config().cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # so the owner's Security monitor can see the protective headers from another address
+    expose_headers=["X-Content-Type-Options", "X-Frame-Options", "Strict-Transport-Security", "Referrer-Policy"],
 )
 
-for r in (public, auth, orders, staff, dine_in, admin, push):
+for r in (public, auth, orders, staff, dine_in, admin, monitor, push):
     app.include_router(r.router)
 
 
@@ -88,7 +108,7 @@ def _staff_from_token(token: str | None) -> None:
     db = next(get_db())
     try:
         user = db.get(User, int(payload["sub"]))
-        if user is None or user.role not in STAFF_ROLES:
+        if user is None or not user.is_active or user.role not in STAFF_ROLES:
             raise WebSocketException(status.WS_1008_POLICY_VIOLATION)
     finally:
         db.close()
@@ -109,13 +129,38 @@ async def ws_drivers(ws: WebSocket, token: str | None = None):
     await keepalive(ws, "drivers")
 
 
-@app.websocket("/ws/orders/{order_id}")
-async def ws_order(ws: WebSocket, order_id: int):
-    """A customer's tracking screen: status changes and the driver's position.
+def _may_follow_order(order_id: int, token: str | None) -> None:
+    """Only the customer (order tracking token or their login) or staff may follow an order:
+    the channel carries the driver's live position."""
+    from .db import get_db
+    from .models import STAFF_ROLES, Order, User
 
-    Only ids and statuses are sent here; details come from GET /orders/{id},
-    which checks who is asking.
-    """
+    secret = get_config().jwt_secret
+    try:
+        payload = decode_token(token or "", secret, kind="order")
+        if payload["sub"] == str(order_id):
+            return
+    except Exception:
+        pass
+    try:
+        payload = decode_token(token or "", secret)
+    except Exception:
+        raise WebSocketException(status.WS_1008_POLICY_VIOLATION) from None
+    db = next(get_db())
+    try:
+        user = db.get(User, int(payload["sub"]))
+        order = db.get(Order, order_id)
+        if user is None or not user.is_active or order is None or (user.role not in STAFF_ROLES and order.user_id != user.id):
+            raise WebSocketException(status.WS_1008_POLICY_VIOLATION)
+    finally:
+        db.close()
+
+
+@app.websocket("/ws/orders/{order_id}")
+async def ws_order(ws: WebSocket, order_id: int, token: str | None = None):
+    """A customer's tracking screen: status changes and the driver's position.
+    Needs the order's tracking token (or the customer's / staff login) as ?token=."""
+    _may_follow_order(order_id, token)
     channel = f"order:{order_id}"
     await hub.join(channel, ws)
     await keepalive(ws, channel)

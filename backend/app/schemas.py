@@ -28,7 +28,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     # Plain text on purpose: logging in only has to match a stored address.
     email: str = Field(max_length=254)
-    password: str
+    password: str = Field(max_length=200)
 
 
 class TokenOut(BaseModel):
@@ -167,12 +167,12 @@ class OrderItemIn(BaseModel):
 
 class OrderCreate(BaseModel):
     type: OrderType
-    items: list[OrderItemIn] = Field(min_length=1)
+    items: list[OrderItemIn] = Field(min_length=1, max_length=100)
     customer_name: str = Field("", max_length=120)
     customer_phone: str = Field("", max_length=32)
     notes: str = Field("", max_length=500)
-    tip_pence: int = Field(0, ge=0)
-    promo_code: str | None = None
+    tip_pence: int = Field(0, ge=0, le=10_000)  # up to £100
+    promo_code: str | None = Field(None, max_length=40)
     # delivery (as soon as possible; slot_start is no longer used and is ignored)
     slot_start: datetime | None = None
     address: Address | None = None
@@ -392,7 +392,7 @@ class NotifyTestIn(BaseModel):
 class TillOrderIn(BaseModel):
     """A sale at the front counter: staff take card (on their own card machine) or cash, then complete it."""
 
-    items: list[OrderItemIn] = Field(min_length=1)
+    items: list[OrderItemIn] = Field(min_length=1, max_length=100)
     service: str = Field("takeaway", pattern="^(takeaway|eat_in)$")
     payment_method: str = Field(pattern="^(card|cash)$")
     customer_name: str = Field("", max_length=120)
