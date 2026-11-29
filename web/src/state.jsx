@@ -5,6 +5,8 @@ import { api, auth, store } from "./api.js";
 import { pageTransition } from "./fx.js";
 
 // --- Routing (plain paths, so table QR links like /t/<token> work) --------------------
+const TABLE_HOURS = 3;
+
 export function navigate(to) {
   pageTransition(() => {
     if (to !== window.location.pathname + window.location.search) window.history.pushState({}, "", to);
@@ -61,7 +63,13 @@ export function AppProvider({ children }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [restaurant, setRestaurant] = useState(null);
   const [user, setUser] = useState(null);
-  const [table, setTable] = useState(() => store.get("pv_table", null)); // {token, number} in table mode
+  // Table mode ({token, number, at}) after scanning a table's QR code. It ends by itself after 3 hours, so a
+  // phone (or a staff member testing a QR code) isn't stuck on "Ordering to table 2" the next time.
+  const [table, setTableRaw] = useState(() => {
+    const t = store.get("pv_table", null);
+    return t && t.at && Date.now() - t.at < TABLE_HOURS * 3600e3 ? t : null;
+  });
+  const setTable = useCallback((t) => setTableRaw(t ? { ...t, at: Date.now() } : null), []);
 
   useEffect(() => store.set("pv_cart", cart), [cart]);
   useEffect(() => store.set("pv_table", table), [table]);

@@ -39,7 +39,7 @@ export function ClosedBanner({ compact = false }) {
 }
 
 export function Header() {
-  const { count, setCartOpen, user, table, restaurant } = useApp();
+  const { count, setCartOpen, user, table, setTable, restaurant } = useApp();
   const open = openNow(restaurant);
   return (
     <header className="site-header">
@@ -48,7 +48,11 @@ export function Header() {
         <span>Pure Vegi</span>
       </Link>
       {table ? (
-        <span className="table-pill">Ordering to table {table.number}</span>
+        <span className="table-pill">
+          Ordering to table {table.number}
+          <button className="table-leave" onClick={() => { setTable(null); navigate("/"); }} aria-label="Leave table ordering"
+            title="Not at the table? Tap to order delivery or collection">×</button>
+        </span>
       ) : (
         <nav className="main-nav" aria-label="Main">
           <a href="/#menu" onClick={(e) => { e.preventDefault(); navigate("/"); setTimeout(() => document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }), 50); }}>Menu</a>
