@@ -15,8 +15,8 @@ from .security import decode_token
 
 
 def _add_missing_columns(engine) -> None:
-    """Development only: add columns that are new in the code to an existing test database.
-    (create_all makes new tables but never changes existing ones.) Production uses migrations."""
+    """Add columns that are new in the code to an existing database.
+    (create_all makes new tables but never changes existing ones.) Only optional columns, never drops anything."""
     insp = inspect(engine)
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:
@@ -47,11 +47,10 @@ def _apply_upgrades() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    cfg = get_config()
-    if not cfg.is_prod:
-        engine = get_engine()
-        Base.metadata.create_all(engine)  # production uses migrations (Alembic)
-        _add_missing_columns(engine)
+    # New tables and new (optional) columns are added by themselves, on the live server too.
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     _apply_upgrades()
     yield
 
@@ -97,9 +96,11 @@ def health():
 # --- Live updates ------------------------------------------------------------------
 
 
-def _staff_from_token(token: str | None) -> None:
+def _staff_from_token(token: str | None, roles=None) -> None:
     from .db import get_db
     from .models import STAFF_ROLES, User
+
+    roles = roles or STAFF_ROLES
 
     try:
         payload = decode_token(token or "", get_config().jwt_secret)
@@ -108,7 +109,7 @@ def _staff_from_token(token: str | None) -> None:
     db = next(get_db())
     try:
         user = db.get(User, int(payload["sub"]))
-        if user is None or not user.is_active or user.role not in STAFF_ROLES:
+        if user is None or not user.is_active or user.role not in roles:
             raise WebSocketException(status.WS_1008_POLICY_VIOLATION)
     finally:
         db.close()
@@ -116,8 +117,10 @@ def _staff_from_token(token: str | None) -> None:
 
 @app.websocket("/ws/kitchen")
 async def ws_kitchen(ws: WebSocket, token: str | None = None):
-    """Kitchen screen and front of house: every order change, pauses, table closes."""
-    _staff_from_token(token)
+    """Kitchen screen and front of house: every order change, pauses, table closes. Not for drivers."""
+    from .models import INSIDE_ROLES
+
+    _staff_from_token(token, INSIDE_ROLES)
     await hub.join("kitchen", ws)
     await keepalive(ws, "kitchen")
 
@@ -133,7 +136,8 @@ def _may_follow_order(order_id: int, token: str | None) -> None:
     """Only the customer (order tracking token or their login) or staff may follow an order:
     the channel carries the driver's live position."""
     from .db import get_db
-    from .models import STAFF_ROLES, Order, User
+    from .domain.order_flow import OrderType
+    from .models import INSIDE_ROLES, Order, Role, User
 
     secret = get_config().jwt_secret
     try:
@@ -150,7 +154,9 @@ def _may_follow_order(order_id: int, token: str | None) -> None:
     try:
         user = db.get(User, int(payload["sub"]))
         order = db.get(Order, order_id)
-        if user is None or not user.is_active or order is None or (user.role not in STAFF_ROLES and order.user_id != user.id):
+        driver_ok = user is not None and user.role == Role.DRIVER and order is not None and order.type == OrderType.DELIVERY
+        allowed = user is not None and order is not None and (user.role in INSIDE_ROLES or driver_ok or order.user_id == user.id)
+        if not allowed or not user.is_active:
             raise WebSocketException(status.WS_1008_POLICY_VIOLATION)
     finally:
         db.close()

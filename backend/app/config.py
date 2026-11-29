@@ -46,8 +46,16 @@ class AppConfig(BaseSettings):
     # The customer website's address, for links in texts (e.g. https://purevegi.co.uk). Optional.
     site_url: str = ""
 
+    # The developer's login email(s), comma separated. Only these accounts can open the hidden
+    # Security monitor; nobody else (not even the owner) sees that it exists.
+    developer_emails: str = ""
+
     # Lets staff mark test orders as paid without Stripe. Never on in production.
     dev_payments: bool = True
+
+    @property
+    def developers(self) -> set[str]:
+        return {e.strip().lower() for e in self.developer_emails.split(",") if e.strip()}
 
     @property
     def is_prod(self) -> bool:

@@ -14,7 +14,7 @@ from ..deps import config, current_user, kitchen_staff, now, optional_user, sett
 from ..domain import booking as rules
 from ..domain.order_flow import Message, Status
 from ..domain.settings import RestaurantSettings
-from ..models import STAFF_ROLES, Booking, DiningTable, TableSession, User
+from ..models import INSIDE_ROLES, Booking, DiningTable, TableSession, User
 from ..realtime import Outbox, get_outbox
 from ..schemas import (
     BillOut,
@@ -77,7 +77,7 @@ def _link(b: Booking, cfg: AppConfig) -> str:
 
 
 def _can_see(b: Booking, user: User | None, token: str | None, cfg: AppConfig) -> bool:
-    if user and (user.role in STAFF_ROLES or b.user_id == user.id):
+    if user and (user.role in INSIDE_ROLES or b.user_id == user.id):
         return True
     if token:
         try:
@@ -137,7 +137,7 @@ def create_booking(body: BookingIn, db: Session = Depends(get_db), user: User | 
             "alternatives": [a.isoformat() for a in alts],
         })
 
-    by_staff = bool(user and user.role in STAFF_ROLES)  # a phone booking taken by staff needs no second check
+    by_staff = bool(user and user.role in INSIDE_ROLES)  # a phone booking taken by staff needs no second check
     b = Booking(user_id=user.id if user and not by_staff else None, name=body.name.strip(), phone=body.phone.strip(),
                 guests=body.guests,
                 booking_at=when.astimezone(UTC), ends_at=(when + timedelta(minutes=s.booking_duration_minutes)).astimezone(UTC),

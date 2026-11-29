@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 from ..config import AppConfig
 from ..db import get_db
 from ..deps import config, current_user, now, optional_user, require, settings
-from ..domain.order_flow import Status
+from ..domain.order_flow import OrderType, Status
 from ..domain.settings import RestaurantSettings
-from ..models import STAFF_ROLES, Order, Role, User, utcnow
+from ..models import INSIDE_ROLES, Order, Role, User, utcnow
 from ..ratelimit import limit
 from ..realtime import Outbox, get_outbox
 from ..schemas import OrderCreate, OrderOut, PaymentStart
@@ -35,7 +35,9 @@ def _can_view(order: Order, user: User | None, guest_phone: str | None = None, o
               secret: str | None = None) -> bool:
     """Staff, the customer's own account, or whoever holds the order's private tracking token.
     (Looking an order up by phone number was removed: anyone who knew a number could read the address.)"""
-    if user and (user.role in STAFF_ROLES or order.user_id == user.id):
+    if user and (user.role in INSIDE_ROLES or order.user_id == user.id):
+        return True
+    if user and user.role == Role.DRIVER and order.type == OrderType.DELIVERY:  # drivers: deliveries only
         return True
     # Guests (and table guests) track with the order token returned when the order was placed.
     if order_token and secret:
@@ -192,7 +194,9 @@ def cancel_order(
     order = db.get(Order, order_id)
     if order is None or not _can_view(order, user, None):
         raise HTTPException(404, "order not found")
-    if user.role not in STAFF_ROLES and order.status not in {Status.PENDING_PAYMENT, Status.PLACED}:
+    if user.role == Role.DRIVER:
+        raise HTTPException(403, "drivers can't cancel orders - ask the kitchen")
+    if user.role not in INSIDE_ROLES and order.status not in {Status.PENDING_PAYMENT, Status.PLACED}:
         raise HTTPException(409, "the kitchen has accepted this order - please call us")
     try:
         svc.move(db, outbox, order, Status.CANCELLED, user, s, at)

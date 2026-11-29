@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { busy, enableWebPush, webPushState } from "./api.js";
+import { busy, enableWebPush, photoUrl, webPushState } from "./api.js";
 import { buzz, flyToCart, tiltProps } from "./fx.js";
 import { money, whenOpen } from "./format.js";
 import { Link, navigate, openNow, useApp } from "./state.jsx";
@@ -87,7 +87,7 @@ export function Modal({ onClose, label, children, wide }) {
 const SPICE = ["", "Mild", "Medium", "Hot"];
 
 export function DishArt({ item, big }) {
-  if (item.image_url) return <img className={`dish-img ${big ? "big" : ""}`} src={item.image_url} alt={item.name} loading="lazy" />;
+  if (item.image_url) return <img className={`dish-img ${big ? "big" : ""}`} src={photoUrl(item.image_url)} alt={item.name} loading="lazy" />;
   // No photo yet: a tasteful placeholder in brand colours with the dish's initials.
   const initials = item.name.split(" ").slice(0, 2).map((w) => w[0]).join("");
   const hue = [...item.name].reduce((h, ch) => (h + ch.charCodeAt(0)) % 4, 0);

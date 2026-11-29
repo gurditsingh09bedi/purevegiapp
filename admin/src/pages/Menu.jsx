@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../api.js";
+import { api, photoUrl, uploadPhoto } from "../api.js";
 import { ALLERGENS, money, toPence, toPounds } from "../format.js";
 import { attempt, Field, Loading, PageHead, Toggle, useLoad } from "../ui.jsx";
 
@@ -88,7 +88,13 @@ export default function Menu() {
                     <tbody>
                       {c.items.map((it) => (
                         <tr key={it.id} className={it.is_available ? "" : "faded"}>
-                          <td><b>{it.name}</b><div className="muted clamp">{it.description}</div></td>
+                          <td>
+                            <div className="dish-cell">
+                              {it.image_url ? <img className="dish-thumb" src={photoUrl(it.image_url)} alt="" loading="lazy" />
+                                : <button className="dish-thumb empty" onClick={() => setEditing(it)} title="Add a photo">📷</button>}
+                              <div><b>{it.name}</b><div className="muted clamp">{it.description}</div></div>
+                            </div>
+                          </td>
                           <td>{money(it.price_pence)}</td>
                           <td>{it.is_vegan && <span className="badge vegan">Vegan</span>}{it.spice_level > 0 && <span className="badge">{"Spice " + it.spice_level}</span>}</td>
                           <td className="small">{it.allergens.join(", ") || "None listed"}</td>
@@ -160,9 +166,9 @@ function ItemEditor({ item, cats, onClose, onSaved }) {
         </div>
         <Field label="Description"><textarea rows="2" value={f.description} onChange={(e) => set("description")(e.target.value)} /></Field>
         <div className="grid2">
-          <Field label="Photo link"><input type="url" value={f.image_url} onChange={(e) => set("image_url")(e.target.value)} /></Field>
-          <Field label="3D model link (.glb)" hint="Optional, for the 3D dish viewer"><input type="url" value={f.model_3d_url} onChange={(e) => set("model_3d_url")(e.target.value)} /></Field>
         </div>
+        <PhotoPicker value={f.image_url} name={f.name} onChange={set("image_url")} />
+        <Field label="3D model link (.glb)" hint="Optional, for the 3D dish viewer"><input type="url" value={f.model_3d_url} onChange={(e) => set("model_3d_url")(e.target.value)} /></Field>
         <Toggle checked={f.is_vegan} onChange={set("is_vegan")} label="Vegan" />
         <Toggle checked={f.is_available} onChange={set("is_available")} label="On sale" />
         <fieldset className="allergens">
@@ -206,6 +212,63 @@ function SpecialEditor({ item, note: initial, day, onClose, onSaved }) {
           <button className="btn primary">Feature it today</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+// Shrinks a phone photo (often 4-8 MB) to a sharp 1200 px JPEG of about 150-300 KB before uploading,
+// so the menu loads fast on customers' phones.
+function shrink(file, max = 1200) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((b) => resolve(b ? new File([b], "dish.jpg", { type: "image/jpeg" }) : file), "image/jpeg", 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
+function PhotoPicker({ value, name, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const [showLink, setShowLink] = useState(false);
+
+  async function pick(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { attempt(async () => { throw new Error("Please choose a photo (JPEG, PNG or WebP)"); }); return; }
+    setBusy(true);
+    const small = await shrink(file);
+    const url = await attempt(() => uploadPhoto(small), "Photo uploaded - press Save to keep it");
+    setBusy(false);
+    if (url && url !== true) onChange(url);
+  }
+
+  return (
+    <div className="field photo-field">
+      <span className="field-label">Photo</span>
+      <label className={`photo-drop ${drag ? "drag" : ""} ${value ? "has" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}>
+        {value ? <img src={photoUrl(value)} alt={name || "Dish photo"} /> : <span className="photo-empty">📷<b>Add a photo</b><small>Tap to choose, take one, or drop it here</small></span>}
+        {busy && <span className="photo-busy">Uploading…</span>}
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/*" onChange={(e) => { pick(e.target.files[0]); e.target.value = ""; }} disabled={busy} />
+      </label>
+      <div className="photo-actions">
+        {value && <button type="button" className="btn ghost small danger-text" onClick={() => onChange("")}>Remove photo</button>}
+        <button type="button" className="btn ghost small" onClick={() => setShowLink((x) => !x)}>{showLink ? "Hide link" : "Use a link instead"}</button>
+      </div>
+      {showLink && <input type="url" placeholder="https://..." value={value?.startsWith("/photos/") ? "" : value} onChange={(e) => onChange(e.target.value)} />}
     </div>
   );
 }

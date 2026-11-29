@@ -1,8 +1,9 @@
 """Owner / manager panel: settings, menu, offers, staff, tables, orders."""
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -12,7 +13,7 @@ from ..db import get_db
 from ..deps import admin_only, config, settings
 from ..domain.order_flow import Status
 from ..domain.settings import RestaurantSettings
-from ..models import Category, DiningTable, MenuItem, Option, OptionGroup, Order, Promotion, Role, TableSession, User
+from ..models import Category, DiningTable, MenuItem, Option, OptionGroup, Order, Photo, Promotion, Role, TableSession, User
 from ..schemas import (
     CategoryIn,
     CategoryOut,
@@ -32,6 +33,37 @@ from ..services.settings_store import save_settings
 from .orders import order_out
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(admin_only)])
+
+
+# --- Dish photos ---------------------------------------------------------------------------
+
+MAX_PHOTO = 3 * 1024 * 1024
+# Only real pictures: the file's first bytes must say JPEG, PNG or WebP (a renamed script is refused).
+_SIGNATURES = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png"}
+
+
+def _photo_type(data: bytes) -> str | None:
+    for sig, kind in _SIGNATURES.items():
+        if data.startswith(sig):
+            return kind
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@router.post("/photos", status_code=201)
+def upload_photo(file: Annotated[UploadFile, File()], db: Session = Depends(get_db)):
+    """Upload a dish photo (JPEG, PNG or WebP, up to 3 MB). Returns the address to save as the dish's photo."""
+    data = file.file.read(MAX_PHOTO + 1)
+    if len(data) > MAX_PHOTO:
+        raise HTTPException(413, "that photo is too big (3 MB at most)")
+    kind = _photo_type(data)
+    if kind is None:
+        raise HTTPException(415, "please choose a JPEG, PNG or WebP photo")
+    photo = Photo(content_type=kind, data=data)
+    db.add(photo)
+    db.commit()
+    return {"url": f"/photos/{photo.id}"}
 
 
 # --- Settings: every number the owner can change ----------------------------------------

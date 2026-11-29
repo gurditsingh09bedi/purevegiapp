@@ -1,6 +1,8 @@
 // Client for the Pure Vegi API, plus small browser-storage helpers.
 const env = import.meta.env || {};
 export const API_URL = (env.VITE_API_URL || "").replace(/\/$/, "");
+// Dish photos uploaded in the staff app live on the API ("/photos/12").
+export const photoUrl = (u) => (u && u.startsWith("/photos/") ? API_URL + u : u);
 export const STRIPE_PK = env.VITE_STRIPE_PK || "";
 
 export const store = {

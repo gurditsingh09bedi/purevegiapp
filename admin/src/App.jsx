@@ -26,7 +26,6 @@ const PAGES = [
   { id: "tables", label: "Tables", roles: ADMIN, el: Tables },
   { id: "staff", label: "Staff", roles: ADMIN, el: Staff },
   { id: "settings", label: "Settings", roles: ADMIN, el: Settings },
-  { id: "security", label: "Security", roles: ["owner"], el: Security },
 ];
 
 function useHash() {
@@ -44,8 +43,13 @@ export default function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const hash = useHash();
   const [info, setInfo] = useState(null); // restaurant switches, e.g. table booking off
+  const [dev, setDev] = useState(false); // the developer's hidden Security monitor
 
   useEffect(() => { if (user) api("/restaurant").then(setInfo).catch(() => {}); }, [user]);
+  useEffect(() => {
+    setDev(false);
+    if (user) api("/dev/check").then(() => setDev(true), () => {});
+  }, [user]);
 
   useEffect(() => {
     if (!getToken()) return;
@@ -58,7 +62,7 @@ export default function App() {
   if (checking) return <div className="center muted">Loading…</div>;
   if (!user) return <Login onLogin={setUser} />;
 
-  if (user.role === "customer") {
+  if (user.role === "customer" && !dev) {
     return (
       <div className="center">
         <p>This screen is for Pure Vegi staff.</p>
@@ -68,6 +72,7 @@ export default function App() {
   }
 
   const allowed = PAGES.filter((p) => p.roles.includes(user.role) && (!p.needs || info?.[p.needs]));
+  if (dev) allowed.push({ id: "security", label: "Security", el: Security });
   const page = allowed.find((p) => p.id === hash) || allowed[0];
   const Page = page.el;
 

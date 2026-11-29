@@ -64,5 +64,12 @@ def require(*roles: Role) -> Callable[..., User]:
 
 
 admin_only = require(*ADMIN_ROLES)
+
+
+def developer_only(user: User | None = Depends(optional_user), cfg: AppConfig = Depends(config)) -> User:
+    """The developer's own tools. Answers 'not found' to everyone else, so nobody learns they exist."""
+    if user is None or not user.email or user.email.lower() not in cfg.developers:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    return user
 kitchen_staff = require(Role.MANAGER, Role.KITCHEN, Role.WAITER)
 drivers = require(Role.MANAGER, Role.DRIVER)

@@ -5,7 +5,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -15,7 +15,7 @@ from ..deps import config, now, settings
 from ..domain import delivery, kitchen, slots
 from ..domain.order_flow import Status
 from ..domain.settings import WEEKDAYS, RestaurantSettings
-from ..models import Category, DiningTable, MenuItem, OptionGroup, Order
+from ..models import Category, DiningTable, MenuItem, OptionGroup, Order, Photo
 from ..ratelimit import limit
 from ..schemas import CategoryOut, QuoteIn, QuoteOut, SlotOut
 from ..security import decode_token
@@ -23,6 +23,15 @@ from ..services import orders as svc
 from ..services.orders import day_bounds, occupied_slot_starts
 
 router = APIRouter(tags=["public"])
+
+
+@router.get("/photos/{photo_id}")
+def photo(photo_id: int, db: Session = Depends(get_db)):
+    """Dish photos for the menu. A photo never changes (a new upload gets a new number), so browsers keep it."""
+    p = db.get(Photo, photo_id)
+    if p is None:
+        raise HTTPException(404, "photo not found")
+    return Response(p.data, media_type=p.content_type, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 def _busy(db: Session, s: RestaurantSettings, at) -> dict:

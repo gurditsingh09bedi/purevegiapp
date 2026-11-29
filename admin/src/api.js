@@ -60,6 +60,26 @@ export async function api(path, { method = "GET", body, query } = {}) {
   return data;
 }
 
+// Dish photos uploaded here are saved by the API as "/photos/12"; show them from the API's address.
+export const photoUrl = (u) => (u && u.startsWith("/photos/") ? API_URL + u : u);
+
+export async function uploadPhoto(file) {
+  const form = new FormData();
+  form.append("file", file, file.name || "photo.jpg");
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res;
+  try {
+    res = await fetch(new URL(API_URL + "/admin/photos", window.location.origin), { method: "POST", headers, body: form });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check the internet connection.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, errorText(data, res.status));
+  return data.url;
+}
+
 export const kitchenSocket = (onEvent) => liveSocket("/ws/kitchen", onEvent);
 export const driverSocket = (onEvent) => liveSocket("/ws/drivers", onEvent);
 

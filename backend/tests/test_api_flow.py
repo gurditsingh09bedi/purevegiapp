@@ -523,17 +523,25 @@ def test_security_basics(client):
     assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
 
 
-def test_security_monitor(client):
+def test_security_monitor_is_developer_only(client, monkeypatch):
+    from app import config
+
+    monkeypatch.setenv("PV_DEVELOPER_EMAILS", "dev@nexaura.co.uk")
+    config.get_config.cache_clear()
     c = client
     owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
-    r = c.post("/admin/staff", headers=owner, json={"name": "Mana", "email": "mana@purevegi.co.uk",
-                                                    "password": "a-long-unusual-pass-77", "role": "manager"})
+    # Nobody else even learns the monitor exists: the owner gets "not found"
+    assert c.get("/dev/check", headers=owner).status_code == 404
+    assert c.get("/dev/monitor", headers=owner).status_code == 404
+    assert c.get("/dev/monitor").status_code == 404
+    assert "/dev/monitor" not in c.get("/openapi.json").text
+    r = c.post("/auth/register", json={"name": "Dev", "email": "dev@nexaura.co.uk", "password": "a-long-unusual-pass-77"})
     assert r.status_code == 201, r.text
-    manager = login(c, "mana@purevegi.co.uk", "a-long-unusual-pass-77")
-    assert c.get("/admin/monitor").status_code == 401
-    assert c.get("/admin/monitor", headers=manager).status_code == 403  # owner only
+    dev = login(c, "dev@nexaura.co.uk", "a-long-unusual-pass-77")
+    assert c.get("/dev/check", headers=dev).status_code == 204
+    assert c.get("/admin/settings", headers=dev).status_code == 403  # the developer login has no restaurant powers
     c.post("/auth/login", json={"email": "owner@purevegi.co.uk", "password": "guess"})
-    r = c.get("/admin/monitor", headers=owner)
+    r = c.get("/dev/monitor", headers=dev)
     assert r.status_code == 200, r.text
     data = r.json()
     checks = {x["name"]: x for x in data["checks"]}
@@ -546,3 +554,47 @@ def test_security_monitor(client):
     assert checks["Wrong passwords (last hour)"]["detail"].startswith("1 ")
     assert any(e["kind"] == "login_failed" and "***@" in e["who"] for e in data["events"])
     assert sum(data["summary"].values()) == len(data["checks"])
+
+
+def test_driver_sees_deliveries_only(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    r = c.post("/admin/staff", headers=owner, json={"name": "Dan", "email": "dan@purevegi.co.uk",
+                                                    "password": "driver-pass-123", "role": "driver"})
+    assert r.status_code == 201, r.text
+    driver = login(c, "dan@purevegi.co.uk", "driver-pass-123")
+    for path in ("/kitchen/queue", "/till/tables", "/till/waiting", "/admin/orders", "/admin/menu", "/bookings"):
+        assert c.get(path, headers=driver).status_code == 403, path
+    assert c.get("/driver/orders", headers=driver).status_code == 200
+    at_time(EVENING)
+    item = [{"menu_item_id": plain_item(c), "quantity": 1}]
+    pickup = c.post("/orders", json={"type": "collection", "customer_name": "A", "customer_phone": "07700900111",
+                                     "items": item}).json()
+    drop = c.post("/orders", json={"type": "delivery", "customer_name": "B", "customer_phone": "07700900112", "items": item,
+                                   "address": ADDRESS}).json()
+    assert c.get(f"/orders/{pickup['id']}", headers=driver).status_code == 404
+    assert c.get(f"/orders/{drop['id']}", headers=driver).status_code == 200
+    assert c.post(f"/orders/{drop['id']}/cancel", headers=driver).status_code == 403
+    import pytest as _pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    token = driver["Authorization"].split()[1]
+    with _pytest.raises(WebSocketDisconnect), c.websocket_connect(f"/ws/kitchen?token={token}") as ws:
+        ws.receive_text()
+
+
+def test_dish_photo_upload(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    r = c.post("/admin/photos", headers=owner, files={"file": ("pizza.png", png, "image/png")})
+    assert r.status_code == 201, r.text
+    url = r.json()["url"]
+    got = c.get(url)
+    assert got.status_code == 200 and got.content == png and got.headers["content-type"] == "image/png"
+    assert "immutable" in got.headers["cache-control"]
+    # A script renamed to .jpg is refused, and so is anyone without a manager login
+    bad = c.post("/admin/photos", headers=owner, files={"file": ("x.jpg", b"<script>alert(1)</script>", "image/jpeg")})
+    assert bad.status_code == 415
+    assert c.post("/admin/photos", files={"file": ("pizza.png", png, "image/png")}).status_code == 401
+    assert c.get("/photos/99999").status_code == 404

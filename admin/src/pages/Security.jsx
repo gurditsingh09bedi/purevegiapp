@@ -1,4 +1,5 @@
-// Security & health monitor (owner only). Every 30 seconds it:
+// Security & health monitor: the developer's hidden tool (only logins listed in PV_DEVELOPER_EMAILS see it;
+// for everyone else the server answers "not found"). Every 30 seconds it:
 //  1. asks the server to check its own settings, staff logins, attacks, health and today's orders, and
 //  2. attacks the API itself from this browser, without logging in, to prove the locks really hold.
 // Anything red makes the tab title flash and plays a short alarm.
@@ -148,7 +149,7 @@ export default function Security() {
   const check = useCallback(async () => {
     setBusy(true);
     const [server, live] = await Promise.all([
-      api("/admin/monitor").then((d) => ({ d }), (e) => ({ e })),
+      api("/dev/monitor").then((d) => ({ d }), (e) => ({ e })),
       browserTests(),
     ]);
     const checks = [...live, ...(server.d?.checks || [])];

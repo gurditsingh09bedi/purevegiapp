@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import ratelimit
 from ..config import AppConfig
 from ..db import get_db
-from ..deps import config, now, require, settings
+from ..deps import config, developer_only, now, settings
 from ..domain.order_flow import TERMINAL, Status
 from ..domain.settings import RestaurantSettings
 from ..domain.slots import open_now
@@ -25,8 +25,8 @@ from ..schemas import OrderCreate
 from ..security import verify_password
 from ..services.notify import Sender
 
-router = APIRouter(prefix="/admin", tags=["monitor"])
-owner_only = require()  # only the owner
+# Hidden developer tool: not in the API list, and "not found" for everyone but the developer.
+router = APIRouter(tags=["monitor"], include_in_schema=False)
 
 STARTED = time.time()
 # Passwords anyone would try first. Staff passwords are tested against these (results cached per password hash).
@@ -70,9 +70,14 @@ def _mask(who: str) -> str:
     return " ".join(out)
 
 
-@router.get("/monitor")
+@router.get("/dev/check", status_code=204)
+def am_i_developer(_: User = Depends(developer_only)):
+    return None
+
+
+@router.get("/dev/monitor")
 def monitor(db: Session = Depends(get_db), cfg: AppConfig = Depends(config), s: RestaurantSettings = Depends(settings),
-            _: User = Depends(owner_only)):
+            _: User = Depends(developer_only)):
     t = now()
     c = Checks()
 

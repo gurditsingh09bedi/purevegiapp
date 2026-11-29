@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -27,6 +27,8 @@ class Role(StrEnum):
 
 STAFF_ROLES = {Role.OWNER, Role.MANAGER, Role.KITCHEN, Role.WAITER, Role.DRIVER}
 ADMIN_ROLES = {Role.OWNER, Role.MANAGER}
+# Staff who work inside the restaurant. Drivers are staff too, but only ever see deliveries.
+INSIDE_ROLES = {Role.OWNER, Role.MANAGER, Role.KITCHEN, Role.WAITER}
 
 
 class TS:
@@ -313,3 +315,12 @@ class Promotion(TS, Base):
     max_uses: Mapped[int | None] = mapped_column(Integer)
     uses: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Photo(TS, Base):
+    """A dish photo uploaded in the staff app, kept in the database so it survives server moves."""
+
+    __tablename__ = "photos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(40))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
