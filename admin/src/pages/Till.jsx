@@ -18,6 +18,7 @@ export default function Till() {
   const [paying, setPaying] = useState(null); // "card" | "cash"
   const tables = useLoad(() => api("/till/tables"));
   const waiting = useLoad(() => api("/till/waiting"));
+  const [noteFor, setNoteFor] = useState(null); // basket line whose note is being written
   const [code, setCode] = useState("");
   const [codeOrder, setCodeOrder] = useState(null); // a table order found by its pay code
   const [codePaying, setCodePaying] = useState(null); // "card" | "cash"
@@ -32,15 +33,28 @@ export default function Till() {
   const current = cats.find((c) => c.id === cat) || cats[0];
   const total = lines.reduce((s, l) => s + l.unit * l.quantity, 0);
 
-  function add(item, options = []) {
+  function add(item, options = [], notes = "") {
     const optionIds = options.map((o) => o.id).sort((a, b) => a - b);
-    const key = `${item.id}|${optionIds.join(",")}`;
+    const key = lineKey(item.id, optionIds, notes);
     const unit = item.price_pence + options.reduce((s, o) => s + o.price_pence, 0);
     setLines((ls) => {
       const found = ls.find((l) => l.key === key);
       if (found) return ls.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...ls, { key, item, options, optionIds, unit, quantity: 1 }];
+      return [...ls, { key, item, options, optionIds, unit, quantity: 1, notes }];
     });
+  }
+  // Change one basket line's kitchen note (e.g. "no onion"); same dish + same note lines are merged.
+  function setLineNote(key, notes) {
+    setLines((ls) => {
+      const line = ls.find((l) => l.key === key);
+      if (!line) return ls;
+      const nk = lineKey(line.item.id, line.optionIds, notes.trim());
+      const rest = ls.filter((l) => l.key !== key);
+      const twin = rest.find((l) => l.key === nk);
+      if (twin) return rest.map((l) => (l.key === nk ? { ...l, quantity: l.quantity + line.quantity } : l));
+      return ls.map((l) => (l.key === key ? { ...l, key: nk, notes: notes.trim() } : l));
+    });
+    setNoteFor(null);
   }
   const setQty = (key, q) => setLines((ls) => (q <= 0 ? ls.filter((l) => l.key !== key) : ls.map((l) => (l.key === key ? { ...l, quantity: q } : l))));
 
@@ -54,7 +68,7 @@ export default function Till() {
     const sale = await attempt(() => api("/till/orders", {
       method: "POST",
       body: {
-        items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds })),
+        items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         service, payment_method: method, customer_name: name.trim(), notes: note.trim(),
         cash_given_pence: method === "cash" ? cashGiven : null,
       },
@@ -115,8 +129,16 @@ export default function Till() {
           {lines.length === 0 ? <p className="muted">Tap dishes to add them.</p> : (
             <ul className="till-lines">
               {lines.map((l) => (
-                <li key={l.key}>
-                  <div><b>{l.item.name}</b>{l.options.length > 0 && <div className="muted small">{l.options.map((o) => o.name).join(", ")}</div>}</div>
+                <li key={l.key} className={noteFor === l.key ? "writing" : ""}>
+                  <div>
+                    <b>{l.item.name}</b>
+                    {l.options.length > 0 && <div className="muted small">{l.options.map((o) => o.name).join(", ")}</div>}
+                    {l.notes && noteFor !== l.key && <div className="line-note">📝 {l.notes}</div>}
+                    {noteFor !== l.key && (
+                      <button className="link-btn" onClick={() => setNoteFor(l.key)}>{l.notes ? "Change note" : "+ Note for kitchen"}</button>
+                    )}
+                    {noteFor === l.key && <NoteEditor value={l.notes} onSave={(v) => setLineNote(l.key, v)} onCancel={() => setNoteFor(null)} />}
+                  </div>
                   <div className="qty">
                     <button onClick={() => setQty(l.key, l.quantity - 1)} aria-label="One less">−</button>
                     <span>{l.quantity}</span>
@@ -128,7 +150,7 @@ export default function Till() {
             </ul>
           )}
           <input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />
-          <input placeholder="Note for the kitchen (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the kitchen" />
+          <input placeholder="Note for the whole order (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the whole order" />
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>
           <div className="till-pay">
             <button className="btn primary big" disabled={!lines.length} onClick={() => setPaying("card")}>💳 Card</button>
@@ -198,9 +220,40 @@ export default function Till() {
         </div>
       )}
       {codeOrder && codePaying && <PayModal method={codePaying} total={codeOrder.total_pence} onClose={() => setCodePaying(null)} onDone={() => codePaid(codePaying)} />}
-      {picking && <OptionPicker item={picking} onClose={() => setPicking(null)} onAdd={(opts) => { add(picking, opts); setPicking(null); }} />}
+      {picking && <OptionPicker item={picking} onClose={() => setPicking(null)} onAdd={(opts, notes) => { add(picking, opts, notes); setPicking(null); }} />}
       {paying && <PayModal method={paying} total={total} onClose={() => setPaying(null)} onDone={(cash) => complete(paying, cash)} />}
     </div>
+  );
+}
+
+const lineKey = (id, optionIds, notes) => `${id}|${optionIds.join(",")}|${(notes || "").toLowerCase()}`;
+
+// One-tap notes the counter uses most; tapping again takes it off.
+const QUICK_NOTES = ["No onion", "No sauce", "Extra spicy", "Less spicy", "No chilli", "Well done", "Extra crispy", "Cut in half", "Allergy - please check"];
+
+function NoteChips({ value, onChange }) {
+  const parts = value.split(",").map((x) => x.trim()).filter(Boolean);
+  const has = (q) => parts.some((p) => p.toLowerCase() === q.toLowerCase());
+  const flip = (q) => onChange((has(q) ? parts.filter((p) => p.toLowerCase() !== q.toLowerCase()) : [...parts, q]).join(", "));
+  return (
+    <div className="till-opts">
+      {QUICK_NOTES.map((q) => <button key={q} type="button" className={`chip ${has(q) ? "on" : ""}`} onClick={() => flip(q)}>{q}</button>)}
+    </div>
+  );
+}
+
+function NoteEditor({ value, onSave, onCancel }) {
+  const [v, setV] = useState(value || "");
+  return (
+    <form className="note-editor" onSubmit={(e) => { e.preventDefault(); onSave(v); }}>
+      <NoteChips value={v} onChange={setV} />
+      <input autoFocus maxLength="300" placeholder="e.g. no onion, allergy: nuts" value={v} onChange={(e) => setV(e.target.value)} />
+      <div className="note-actions">
+        <button type="button" className="btn ghost small" onClick={onCancel}>Cancel</button>
+        {value && <button type="button" className="btn ghost small" onClick={() => onSave("")}>Remove note</button>}
+        <button className="btn primary small">Save note</button>
+      </div>
+    </form>
   );
 }
 
@@ -228,6 +281,7 @@ function OptionPicker({ item, onClose, onAdd }) {
     });
   }
 
+  const [note, setNote] = useState("");
   const picked = visible.flatMap((g) => (chosen[g.id] || []).map((id) => g.options.find((o) => o.id === id))).filter(Boolean);
   const price = item.price_pence + picked.reduce((s, o) => s + o.price_pence, 0);
 
@@ -250,9 +304,14 @@ function OptionPicker({ item, onClose, onAdd }) {
             </div>
           </fieldset>
         ))}
+        <fieldset className="till-group">
+          <legend>Note for the kitchen <span className="muted small">optional</span></legend>
+          <NoteChips value={note} onChange={setNote} />
+          <input className="note-input" maxLength="300" placeholder="e.g. no onion, well done, allergy: nuts" value={note} onChange={(e) => setNote(e.target.value)} />
+        </fieldset>
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn primary" disabled={problems.length > 0} onClick={() => onAdd(picked)}>
+          <button type="button" className="btn primary" disabled={problems.length > 0} onClick={() => onAdd(picked, note.trim())}>
             Add · {money(price)}
           </button>
         </div>

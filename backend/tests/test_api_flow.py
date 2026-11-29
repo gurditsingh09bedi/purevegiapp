@@ -598,3 +598,15 @@ def test_dish_photo_upload(client):
     assert bad.status_code == 415
     assert c.post("/admin/photos", files={"file": ("pizza.png", png, "image/png")}).status_code == 401
     assert c.get("/photos/99999").status_code == 404
+
+
+def test_till_note_per_dish_reaches_kitchen(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    r = c.post("/till/orders", headers=owner, json={"service": "takeaway", "payment_method": "card", "items": [
+        {"menu_item_id": plain_item(c), "quantity": 1, "notes": "No onion, Extra spicy"}]})
+    assert r.status_code == 201, r.text
+    queue = c.get("/kitchen/queue", headers=owner).json()
+    ticket = next(t for t in queue if t["order"]["id"] == r.json()["id"])
+    assert ticket["order"]["items"][0]["notes"] == "No onion, Extra spicy"

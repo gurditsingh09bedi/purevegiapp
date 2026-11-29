@@ -377,3 +377,13 @@ fieldset.allergens { border: 1px solid var(--line); border-radius: 10px; display
 .photo-empty small { font-size: 12px; }
 .photo-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255, 253, 247, 0.85); font-weight: 800; color: var(--green); }
 .photo-actions { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+
+/* --- Till: notes per dish --------------------------------------------------------------- */
+.till-lines li.writing { grid-template-columns: 1fr; }
+.till-lines li.writing .qty, .till-lines li.writing .num { display: none; }
+.line-note { font-size: 13px; font-weight: 700; color: var(--orange); margin-top: 2px; }
+.link-btn { background: none; border: 0; padding: 4px 0; color: var(--green-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.note-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.note-editor .till-opts .chip { padding: 6px 10px; font-size: 13px; }
+.note-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.note-input { width: 100%; margin-top: 8px; }
