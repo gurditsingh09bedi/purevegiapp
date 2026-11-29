@@ -74,6 +74,37 @@ export function AppProvider({ children }) {
   useEffect(() => store.set("pv_cart", cart), [cart]);
   useEffect(() => store.set("pv_table", table), [table]);
 
+  // Table mode follows the table, live: every 15 seconds (and as soon as the phone is unlocked) the website
+  // asks for the table's bill. Once staff close the table ("Guests left" / paid and free), or the table is
+  // removed, this phone leaves table mode by itself and says thanks.
+  const [tableEnded, setTableEnded] = useState(null); // table number that just closed
+  useEffect(() => {
+    if (!table) return undefined;
+    let live = true;
+    const t = encodeURIComponent(table.token);
+    const check = () => api(`/tables/qr/${t}/bill`, { quiet: true }).then(
+      (bill) => {
+        if (!live) return;
+        if (table.session && bill.table_session_id !== table.session) end(); // closed, and new guests sat down
+        else if (!table.session) setTableRaw((x) => (x ? { ...x, session: bill.table_session_id } : x));
+      },
+      (e) => {
+        if (!live || e.status !== 404) return; // offline: try again later
+        if (table.session || /valid/i.test(e.message || "")) end();
+      },
+    );
+    const end = () => {
+      if (window.location.pathname.startsWith("/t/")) navigate("/"); // first: the QR page would switch table mode back on
+      setTableEnded(table.number);
+      setTableRaw(null);
+    };
+    check();
+    const i = setInterval(check, 15000);
+    const wake = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", wake);
+    return () => { live = false; clearInterval(i); document.removeEventListener("visibilitychange", wake); };
+  }, [table?.token, table?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // In the app, register this phone for push notifications once the customer is logged in.
   useEffect(() => {
     if (!user) return undefined;
@@ -127,10 +158,10 @@ export function AppProvider({ children }) {
       cart, count, subtotal, add, setQty, clear: () => setCart([]),
       cartOpen, setCartOpen,
       restaurant, user, setUser,
-      table, setTable,
+      table, setTable, tableEnded, setTableEnded,
       logout: () => { auth.set(null); setUser(null); },
     };
-  }, [cart, add, setQty, cartOpen, restaurant, user, table]);
+  }, [cart, add, setQty, cartOpen, restaurant, user, table, tableEnded]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

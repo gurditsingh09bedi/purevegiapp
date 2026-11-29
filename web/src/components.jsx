@@ -39,9 +39,10 @@ export function ClosedBanner({ compact = false }) {
 }
 
 export function Header() {
-  const { count, setCartOpen, user, table, setTable, restaurant } = useApp();
+  const { count, setCartOpen, user, table, setTable, tableEnded, setTableEnded, restaurant } = useApp();
   const open = openNow(restaurant);
   return (
+    <>
     <header className="site-header">
       <Link to={table ? `/t/${table.token}` : "/"} className="logo">
         <img src="/logo.jpg" alt="" width="44" height="44" />
@@ -68,6 +69,14 @@ export function Header() {
         </button>
       </div>
     </header>
+    {tableEnded && (
+      <div className="table-ended" role="status">
+        <span aria-hidden="true">🙏</span>
+        <p><b>Thank you for eating with us at table {tableEnded}!</b> Your table is closed. Fancy Pure Vegi at home? Order delivery or collection here any time.</p>
+        <button onClick={() => setTableEnded(null)} aria-label="Close">×</button>
+      </div>
+    )}
+    </>
   );
 }
 

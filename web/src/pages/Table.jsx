@@ -14,10 +14,12 @@ export function TableMenu({ token }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (table?.token === token) return;
+    if (table?.token === token) return undefined;
+    let live = true; // left the page before the answer came: don't switch table mode on
     api(`/tables/qr/${encodeURIComponent(token)}`)
-      .then((t) => setTable({ token, number: t.table_number }))
-      .catch((e) => setError(e.message));
+      .then((t) => live && setTable({ token, number: t.table_number }))
+      .catch((e) => live && setError(e.message));
+    return () => { live = false; };
   }, [token, table, setTable]);
 
   if (error) return <div className="page narrow"><h1>Table ordering</h1><p className="error">{error}</p></div>;
