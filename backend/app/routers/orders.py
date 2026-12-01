@@ -1,5 +1,6 @@
 """Customer ordering, payment and tracking."""
 
+import logging
 from datetime import datetime
 
 import jwt
@@ -19,6 +20,8 @@ from ..schemas import OrderCreate, OrderOut, PaymentStart
 from ..security import create_token, decode_token
 from ..services import orders as svc
 from ..services import payments
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["orders"])
 
@@ -79,12 +82,18 @@ def start_payment(
     cfg: AppConfig = Depends(config),
     x_guest_phone: str | None = Header(None),
     x_order_token: str | None = Header(None),
+    s: RestaurantSettings = Depends(settings),
+    outbox: Outbox = Depends(get_outbox),
 ):
     order = db.get(Order, order_id)
     if order is None or not _can_view(order, user, x_guest_phone, x_order_token, cfg.jwt_secret):
         raise HTTPException(404, "order not found")
     if order.status is not Status.PENDING_PAYMENT:
         raise HTTPException(409, "this order doesn't need paying now")
+    if order.total_pence <= 0:  # fully covered by an offer: nothing to charge, straight to the kitchen
+        svc.mark_paid(db, outbox, order, s, utcnow())
+        db.commit()
+        return {"client_secret": None, "dev_mode": False, "amount_pence": 0, "free": True}
     try:
         result = payments.create_intent(order, cfg)
     except payments.PaymentsNotConfigured as e:
@@ -129,11 +138,21 @@ async def stripe_webhook(
         raise HTTPException(400, "invalid webhook") from None
     if event["type"] == "payment_intent.succeeded":
         intent = event["data"]["object"]
+        received, currency = intent.get("amount_received") or intent.get("amount") or 0, (intent.get("currency") or "").lower()
         order = db.scalar(select(Order).where(Order.stripe_payment_intent_id == intent["id"]))
         if order is not None:
-            svc.mark_paid(db, outbox, order, s, utcnow())
-            db.commit()
-        elif (intent.get("metadata") or {}).get("table_session_id"):
+            if currency != "gbp" or received < order.total_pence:
+                # Never send food for less than the order costs (e.g. a changed or tampered payment).
+                log.error("Stripe payment %s for order %s: got %s %s, order is %s GBP - not marked paid",
+                          intent["id"], order.id, received, currency, order.total_pence)
+            elif order.status is Status.CANCELLED and order.paid_at is None:
+                # Paid after it was cancelled (e.g. payment screen left open): give the money back automatically.
+                payments.refund_intent(intent["id"], cfg, f"late-{order.id}")
+                log.warning("Order %s was cancelled before payment arrived: refunded", order.id)
+            else:
+                svc.mark_paid(db, outbox, order, s, utcnow())
+                db.commit()
+        elif currency == "gbp" and (intent.get("metadata") or {}).get("table_session_id"):
             from .dine_in import mark_table_paid_online
 
             mark_table_paid_online(db, outbox, int(intent["metadata"]["table_session_id"]), s, utcnow())

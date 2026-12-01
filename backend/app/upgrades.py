@@ -61,9 +61,31 @@ def _google_review_form(db, s) -> None:
         s.google_review_url = HttpUrl(REVIEW_FORM)
 
 
+def _identity(db, s) -> None:
+    """Dec 2026: one account per inbox and per phone number. Fill in the email key and store phone
+    numbers one way (+44...). A number that would clash with another account is left as it was."""
+    from .domain.identity import email_key, uk_phone
+
+    users = db.scalars(select(models.User)).all()
+    taken = {u.phone for u in users if u.phone}
+    for u in users:
+        if u.email and not u.email_key:
+            u.email_key = email_key(u.email)
+        if u.phone:
+            try:
+                tidy = uk_phone(u.phone)
+            except ValueError:
+                continue
+            if tidy != u.phone and tidy not in taken:
+                taken.discard(u.phone)
+                taken.add(tidy)
+                u.phone = tidy
+    db.flush()
+
+
 UPGRADES = [("sauces-2026-11", lambda db, s: _sauces(db)), ("service-2026-11", _nov_2026_service),
             ("delivery-hours-2026-11", _delivery_every_day), ("google-review-2026-11", _google_review_link),
-            ("google-review-form-2026-11", _google_review_form)]
+            ("google-review-form-2026-11", _google_review_form), ("identity-2026-12", _identity)]
 
 
 def apply(db) -> list[str]:

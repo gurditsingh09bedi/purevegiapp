@@ -22,8 +22,10 @@ def run(owner_email: str, owner_password: str) -> None:
     try:
         save_settings(db, get_settings(db) or RestaurantSettings())
         if not db.scalar(select(models.User).where(models.User.email == owner_email.lower())):
-            db.add(models.User(name="Owner", email=owner_email.lower(), role=models.Role.OWNER,
-                               password_hash=hash_password(owner_password)))
+            from .domain.identity import email_key
+
+            db.add(models.User(name="Owner", email=owner_email.lower(), email_key=email_key(owner_email),
+                               role=models.Role.OWNER, password_hash=hash_password(owner_password)))
         if not db.scalar(select(models.Category)):
             db.commit()
             menu_import.run(db)  # the Pure Vegi leaflet menu

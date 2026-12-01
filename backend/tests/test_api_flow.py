@@ -636,3 +636,151 @@ def test_first_start_on_a_new_live_server(tmp_path, monkeypatch):
     cfg = config.get_config()
     assert "https://purevegi-staff.onrender.com" in cfg.allowed_origins
     config.get_config.cache_clear()
+
+
+def _signup(c, email, phone=None, password="Green-Samosa-42", name="Raj"):
+    body = {"name": name, "email": email, "password": password}
+    if phone:
+        body["phone"] = phone
+    return c.post("/auth/register", json=body)
+
+
+def test_one_account_per_inbox_and_phone(client):
+    c = client
+    assert _signup(c, "Raj.Singh@gmail.com", "07700 900123").status_code == 201
+    # The same inbox written differently, and the same phone written differently, are refused
+    for email, phone in [("rajsingh+offers@googlemail.com", None), ("RAJ.SINGH@GMAIL.COM", None),
+                         ("other@outlook.com", "+44 7700 900123"), ("other2@outlook.com", "0044-7700-900123")]:
+        r = _signup(c, email, phone)
+        assert r.status_code == 409, (email, phone, r.text)
+    assert "phone number" in _signup(c, "other@outlook.com", "07700900123").json()["detail"]
+    # Throwaway inboxes, easy passwords and silly numbers
+    assert _signup(c, "x@mailinator.com").status_code == 422
+    assert _signup(c, "new@outlook.com", password="Test12345").status_code == 422
+    assert _signup(c, "new@outlook.com", phone="12345").status_code == 422
+    # The phone is stored one way, and the account logs in with the email as typed or written differently
+    assert login(c, "raj.singh@gmail.com", "Green-Samosa-42")
+    assert login(c, "rajsingh@gmail.com", "Green-Samosa-42")
+    me = c.get("/auth/me", headers=login(c, "raj.singh@gmail.com", "Green-Samosa-42")).json()
+    assert me["phone"] == "+447700900123"
+
+
+def test_password_change_and_reset_log_out_old_logins(client, monkeypatch):
+    c = client
+    _signup(c, "meera@outlook.com")
+    old = login(c, "meera@outlook.com", "Green-Samosa-42")
+    wrong = {"current_password": "wrong", "new_password": "Mango-Lassi-77"}
+    assert c.post("/auth/password", headers=old, json=wrong).status_code == 401
+    r = c.post("/auth/password", headers=old, json={**wrong, "current_password": "Green-Samosa-42"})
+    assert r.status_code == 200
+    assert c.get("/auth/me", headers=old).status_code == 401  # every older login stops working
+    assert c.get("/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
+
+    # Forgotten password: the email has a link that works once
+    from app.services import notify
+
+    sent = []
+    monkeypatch.setattr(notify.Sender, "email", lambda self, to, subject, text, link=None: sent.append(link) or True)
+    assert c.post("/auth/forgot", json={"email": "nobody@outlook.com"}).status_code == 204  # same answer, no email
+    assert sent == []
+    assert c.post("/auth/forgot", json={"email": "Meera@Outlook.com"}).status_code == 204
+    token = sent[0].split("?t=")[1]
+    assert c.post("/auth/reset", json={"token": token, "password": "password"}).status_code == 422
+    assert c.post("/auth/reset", json={"token": token, "password": "Paneer-Tikka-55"}).status_code == 204
+    assert c.post("/auth/reset", json={"token": token, "password": "Paneer-Tikka-56"}).status_code == 400  # used
+    assert login(c, "meera@outlook.com", "Paneer-Tikka-55")
+
+
+def test_staff_passwords_and_switching_off(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    for name, role in (("Mona", "manager"), ("Kiran", "kitchen")):
+        r = c.post("/admin/staff", headers=owner, json={"name": name, "email": f"{name.lower()}@purevegi.co.uk",
+                                                        "password": "Chilli-Paneer-12", "role": role})
+        assert r.status_code == 201, r.text
+    staff = {u["name"]: u for u in c.get("/admin/staff", headers=owner).json()}
+    manager = login(c, "mona@purevegi.co.uk", "Chilli-Paneer-12")
+    chef = login(c, "kiran@purevegi.co.uk", "Chilli-Paneer-12")
+    # Easy passwords are refused for staff too
+    assert c.post("/admin/staff", headers=owner, json={"name": "Al", "email": "al@purevegi.co.uk", "password": "Test12345",
+                                                       "role": "waiter"}).status_code == 422
+    # A manager can reset the chef (who is logged out straight away) but never the owner
+    new = {"password": "Masala-Dosa-31"}
+    assert c.post(f"/admin/staff/{staff['Kiran']['id']}/password", headers=manager, json=new).status_code == 204
+    assert c.get("/kitchen/queue", headers=chef).status_code == 401
+    assert c.post(f"/admin/staff/{staff['Owner']['id']}/password", headers=manager, json=new).status_code == 409
+    assert c.post(f"/admin/staff/{staff['Mona']['id']}/active", headers=manager, params={"active": False}).status_code == 403
+    # The owner switches the manager off: logged out straight away
+    assert c.post(f"/admin/staff/{staff['Mona']['id']}/active", headers=owner, params={"active": False}).status_code == 200
+    assert c.get("/admin/settings", headers=manager).status_code == 401
+
+
+def test_blocking_a_customer(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    _signup(c, "trouble@outlook.com", "07700 900777", name="Trouble")
+    them = login(c, "trouble@outlook.com", "Green-Samosa-42")
+    found = c.get("/admin/customers", headers=owner, params={"q": "07700900777"}).json()
+    assert [u["email"] for u in found] == ["trouble@outlook.com"]
+    assert c.post(f"/admin/customers/{found[0]['id']}/active", headers=owner, params={"active": False}).status_code == 200
+    assert c.get("/auth/me", headers=them).status_code == 401
+    assert c.post("/auth/login", json={"email": "trouble@outlook.com", "password": "Green-Samosa-42"}).status_code == 403
+    at_time(EVENING)
+    r = c.post("/orders", json={"type": "collection", "customer_name": "T", "customer_phone": "+447700900777",
+                                "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
+    assert r.status_code == 403  # their number can't order as a guest either
+
+
+def test_offer_once_per_customer_counts_paid_orders_only(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    r = c.post("/admin/promotions", headers=owner, json={"name": "First order", "code": "WELCOME", "kind": "percent",
+                                                         "value": 10, "once_per_customer": True})
+    assert r.status_code == 201, r.text
+    at_time(EVENING)
+    order = {"type": "collection", "customer_name": "A", "customer_phone": "07700 900555", "promo_code": "welcome",
+             "items": [{"menu_item_id": plain_item(c), "quantity": 2}]}
+    first = c.post("/orders", json=order).json()
+    assert first["discount_pence"] > 0
+    second = c.post("/orders", json=order)  # the first one isn't paid yet: still allowed
+    assert second.status_code == 201
+    c.post(f"/orders/{first['id']}/test-pay", headers={"X-Order-Token": first["view_token"]})
+    again = c.post("/orders", json={**order, "customer_phone": "+447700900555"})
+    assert again.status_code == 400 and "one per customer" in again.json()["detail"]
+    promo = next(p for p in c.get("/admin/promotions", headers=owner).json() if p["code"] == "WELCOME")
+    assert promo["uses"] == 1  # unpaid baskets don't use the offer up
+
+
+def test_stripe_webhook_checks_the_amount_and_refunds_late_payments(client, monkeypatch):
+    from app.services import payments
+
+    c = client
+    at_time(EVENING)
+    o = c.post("/orders", json={"type": "collection", "customer_name": "A", "customer_phone": "07700900556",
+                                "items": [{"menu_item_id": plain_item(c), "quantity": 1}]}).json()
+    from app import db as dbm
+    from app.models import Order
+
+    s = next(dbm.get_db())
+    s.get(Order, o["id"]).stripe_payment_intent_id = "pi_test_1"
+    s.commit()
+    refunds = []
+    monkeypatch.setattr(payments, "parse_webhook", lambda body, sig, cfg: __import__("json").loads(body))
+    monkeypatch.setattr(payments, "refund_intent", lambda intent_id, cfg, key: refunds.append(intent_id))
+
+    def hook(amount, currency="gbp"):
+        event = {"type": "payment_intent.succeeded",
+                 "data": {"object": {"id": "pi_test_1", "amount_received": amount, "currency": currency, "metadata": {}}}}
+        return c.post("/payments/stripe-webhook", json=event, headers={"Stripe-Signature": "t"})
+
+    hook(1)  # 1p for a whole order: not paid
+    hook(o["total_pence"], "usd")
+    assert c.get(f"/orders/{o['id']}", headers={"X-Order-Token": o["view_token"]}).json()["status"] == "pending_payment"
+    # The customer cancels, then the payment arrives anyway: refunded automatically
+    from app.domain.order_flow import Status
+
+    s.get(Order, o["id"]).status = Status.CANCELLED
+    s.commit()
+    hook(o["total_pence"])
+    assert refunds == ["pi_test_1"]
+    s.close()

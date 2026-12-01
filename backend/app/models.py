@@ -40,7 +40,9 @@ class User(TS, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True)
-    phone: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)  # always +44... (one account per number)
+    # The email with case, "+tags" and Gmail dots removed: one account per inbox.
+    email_key: Mapped[str | None] = mapped_column(String(254), index=True)
     password_hash: Mapped[str | None] = mapped_column(String(200))
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False), default=Role.CUSTOMER)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -204,6 +206,7 @@ class Order(TS, Base):
     payment_method: Mapped[str | None] = mapped_column(String(16))  # "online" | "card" | "cash"
     # Table orders paid at the till: the guest shows this 4-digit code (or its QR) at the cashier.
     pay_code: Mapped[str | None] = mapped_column(String(8), index=True)
+    promotion_id: Mapped[int | None] = mapped_column(ForeignKey("promotions.id"), index=True)  # the offer used
 
     # Kitchen timing
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -315,6 +318,7 @@ class Promotion(TS, Base):
     max_uses: Mapped[int | None] = mapped_column(Integer)
     uses: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    once_per_customer: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
 
 class Photo(TS, Base):

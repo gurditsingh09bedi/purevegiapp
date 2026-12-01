@@ -137,7 +137,11 @@ def _staff_from_token(token: str | None, roles=None) -> None:
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION) from None
     db = next(get_db())
     try:
+        from .domain.identity import password_stamp
+
         user = db.get(User, int(payload["sub"]))
+        if user is not None and payload.get("pw") != password_stamp(user.password_hash):
+            user = None
         if user is None or not user.is_active or user.role not in roles:
             raise WebSocketException(status.WS_1008_POLICY_VIOLATION)
     finally:
@@ -181,7 +185,11 @@ def _may_follow_order(order_id: int, token: str | None) -> None:
         raise WebSocketException(status.WS_1008_POLICY_VIOLATION) from None
     db = next(get_db())
     try:
+        from .domain.identity import password_stamp
+
         user = db.get(User, int(payload["sub"]))
+        if user is not None and payload.get("pw") != password_stamp(user.password_hash):
+            user = None
         order = db.get(Order, order_id)
         driver_ok = user is not None and user.role == Role.DRIVER and order is not None and order.type == OrderType.DELIVERY
         allowed = user is not None and order is not None and (user.role in INSIDE_ROLES or driver_ok or order.user_id == user.id)

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, auth } from "../api.js";
 import { dayAndTime, money, STATUS_LABEL, TYPE_LABEL } from "../format.js";
-import { Link, useApp, useLoad } from "../state.jsx";
+import { Link, navigate, useApp, useLoad } from "../state.jsx";
 
 export default function Account() {
   const { user, setUser, logout } = useApp();
@@ -15,11 +15,18 @@ function SignIn({ onUser }) {
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
 
+  const [sent, setSent] = useState(false);
+
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
+      if (mode === "forgot") {
+        await api("/auth/forgot", { method: "POST", body: { email: f.email } });
+        setSent(true);
+        return;
+      }
       const t = mode === "login"
         ? await api("/auth/login", { method: "POST", body: { email: f.email, password: f.password } })
         : await api("/auth/register", { method: "POST", body: { ...f, phone: f.phone || null } });
@@ -32,6 +39,28 @@ function SignIn({ onUser }) {
     }
   }
 
+  if (mode === "forgot") {
+    return (
+      <form className="page narrow" onSubmit={submit}>
+        <h1>Forgot your password?</h1>
+        <section className="panel">
+          {sent ? (
+            <p role="status">If <b>{f.email}</b> has a Pure Vegi account, we've emailed a link to choose a new password.
+              It works once, for 30 minutes. Check your spam folder too.</p>
+          ) : (
+            <>
+              <p className="muted">Type the email you signed up with and we'll send you a link.</p>
+              <label className="field"><span className="field-label">Email</span><input type="email" value={f.email} onChange={set("email")} required autoComplete="email" /></label>
+              {error && <p className="error" role="alert">{error}</p>}
+              <button className="btn primary wide big" disabled={busy}>{busy ? "Please wait…" : "Email me a link"}</button>
+            </>
+          )}
+          <p className="center small"><button type="button" className="linklike" onClick={() => { setMode("login"); setSent(false); setError(""); }}>Back to log in</button></p>
+        </section>
+      </form>
+    );
+  }
+
   return (
     <form className="page narrow" onSubmit={submit}>
       <h1>{mode === "login" ? "Log in" : "Create your account"}</h1>
@@ -40,13 +69,16 @@ function SignIn({ onUser }) {
         {mode === "register" && (
           <>
             <label className="field"><span className="field-label">Name</span><input value={f.name} onChange={set("name")} required autoComplete="name" /></label>
-            <label className="field"><span className="field-label">Mobile</span><input type="tel" value={f.phone} onChange={set("phone")} autoComplete="tel" /></label>
+            <label className="field"><span className="field-label">Mobile</span><input type="tel" value={f.phone} onChange={set("phone")} autoComplete="tel" placeholder="07700 900123" />
+              <span className="field-hint">One account per mobile number</span></label>
           </>
         )}
         <label className="field"><span className="field-label">Email</span><input type="email" value={f.email} onChange={set("email")} required autoComplete="email" /></label>
         <label className="field"><span className="field-label">Password</span>
           <input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 8 : undefined}
-            autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+            autoComplete={mode === "login" ? "current-password" : "new-password"} />
+          {mode === "register" && <span className="field-hint">At least 8 characters. Easy ones like "password123" aren't allowed.</span>}
+          {mode === "login" && <button type="button" className="linklike small forgot-link" onClick={() => { setMode("forgot"); setError(""); }}>Forgot password?</button>}</label>
         {mode === "register" && (
           <label className="check"><input type="checkbox" checked={f.marketing_opt_in} onChange={set("marketing_opt_in")} /> Send me Pure Vegi offers (you can stop any time)</label>
         )}
@@ -72,6 +104,7 @@ function MyOrders({ user, logout }) {
     <div className="page narrow">
       <h1>Hi {user.name.split(" ")[0]}</h1>
       <p className="muted">{user.loyalty_points} loyalty points · <button className="linklike" onClick={logout}>Log out</button></p>
+      <ChangePassword />
       {upcoming.length > 0 && (
         <>
           <h2>Your table bookings</h2>
@@ -103,5 +136,78 @@ function MyOrders({ user, logout }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ current_password: "", new_password: "" });
+  const [msg, setMsg] = useState(null);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  async function save(e) {
+    e.preventDefault();
+    try {
+      const t = await api("/auth/password", { method: "POST", body: f });
+      auth.set(t.access_token);
+      setMsg({ ok: true, text: "Password changed. You've been logged out on your other devices." });
+      setF({ current_password: "", new_password: "" });
+    } catch (err) {
+      setMsg({ ok: false, text: err.message });
+    }
+  }
+  if (!open) return <p className="small"><button className="linklike" onClick={() => setOpen(true)}>Change my password</button></p>;
+  return (
+    <form className="panel" onSubmit={save}>
+      <h2>Change my password</h2>
+      <label className="field"><span className="field-label">Current password</span>
+        <input type="password" required autoComplete="current-password" value={f.current_password} onChange={set("current_password")} /></label>
+      <label className="field"><span className="field-label">New password</span>
+        <input type="password" required minLength={8} autoComplete="new-password" value={f.new_password} onChange={set("new_password")} /></label>
+      {msg && <p className={msg.ok ? "ok-text" : "error"} role="status">{msg.text}</p>}
+      <button className="btn primary">Save new password</button>{" "}
+      <button type="button" className="btn ghost" onClick={() => { setOpen(false); setMsg(null); }}>Close</button>
+    </form>
+  );
+}
+
+// The link from the "reset your password" email: /reset?t=...
+export function ResetPassword() {
+  const token = new URLSearchParams(window.location.search).get("t") || "";
+  const [pw, setPw] = useState("");
+  const [again, setAgain] = useState("");
+  const [state, setState] = useState({});
+  async function save(e) {
+    e.preventDefault();
+    if (pw !== again) return setState({ error: "the two passwords don't match" });
+    setState({ busy: true });
+    try {
+      await api("/auth/reset", { method: "POST", body: { token, password: pw } });
+      setState({ done: true });
+    } catch (err) {
+      setState({ error: err.message });
+    }
+  }
+  return (
+    <form className="page narrow" onSubmit={save}>
+      <h1>Choose a new password</h1>
+      <section className="panel">
+        {state.done ? (
+          <>
+            <p role="status">Done! Your password is changed and you've been logged out everywhere else.</p>
+            <button type="button" className="btn primary wide big" onClick={() => navigate("/account")}>Log in</button>
+          </>
+        ) : (
+          <>
+            <label className="field"><span className="field-label">New password</span>
+              <input type="password" required minLength={8} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+            <label className="field"><span className="field-label">New password again</span>
+              <input type="password" required minLength={8} autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+            {state.error && <p className="error" role="alert">{state.error}</p>}
+            <button className="btn primary wide big" disabled={state.busy || !token}>{state.busy ? "Please wait…" : "Save new password"}</button>
+            {!token && <p className="error">This link is incomplete. Please use the button in the email again.</p>}
+          </>
+        )}
+      </section>
+    </form>
   );
 }

@@ -4,14 +4,25 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from .domain.identity import BadPhone, uk_phone
 from .domain.order_flow import OrderType, Status
 from .models import Role
 
 
 class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+def _phone(v: str | None) -> str | None:
+    """Every phone number is stored one way (+447700900123), so one number can't hide behind spellings."""
+    if v is None or not v.strip():
+        return None
+    try:
+        return uk_phone(v)
+    except BadPhone as e:
+        raise ValueError(str(e)) from None
 
 
 # --- Auth -------------------------------------------------------------------------
@@ -23,6 +34,36 @@ class RegisterIn(BaseModel):
     phone: str | None = Field(None, max_length=32)
     password: str = Field(min_length=8, max_length=200)
     marketing_opt_in: bool = False
+
+    _p = field_validator("phone")(_phone)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(max_length=1000)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class StaffPasswordIn(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+class CustomerOut(ORM):
+    id: int
+    name: str
+    email: str | None
+    phone: str | None
+    is_active: bool
+    created_at: datetime
+    orders: int = 0
 
 
 class LoginIn(BaseModel):
@@ -48,11 +89,13 @@ class UserOut(ORM):
 
 
 class StaffIn(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    phone: str | None = None
-    password: str = Field(min_length=8)
+    phone: str | None = Field(None, max_length=32)
+    password: str = Field(min_length=8, max_length=200)
     role: Role
+
+    _p = field_validator("phone")(_phone)
 
 
 class DeviceIn(BaseModel):
@@ -184,6 +227,11 @@ class OrderCreate(BaseModel):
     collect_at: datetime | None = None
     customer_email: str | None = Field(None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+    @field_validator("customer_phone")
+    @classmethod
+    def _tidy_phone(cls, v: str) -> str:
+        return _phone(v) or ""
+
     @model_validator(mode="after")
     def _by_type(self) -> OrderCreate:
         if self.type is OrderType.DELIVERY and self.address is None:
@@ -243,6 +291,7 @@ class PaymentStart(BaseModel):
     client_secret: str | None
     dev_mode: bool
     amount_pence: int
+    free: bool = False  # an offer covered the whole order: nothing to pay
 
 
 class AcceptIn(BaseModel):
@@ -279,6 +328,8 @@ class BookingIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=10, max_length=32)
     guests: int = Field(ge=1)
+
+    _p = field_validator("phone")(_phone)
     booking_at: datetime
     table_id: int | None = None  # a table the customer picked; otherwise the best free one
     notes: str = Field("", max_length=500)
@@ -363,9 +414,10 @@ class PromotionIO(ORM):
     min_spend_pence: int = Field(0, ge=0)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
-    max_uses: int | None = None
-    uses: int = 0  # read-only: how many times it has been used
+    max_uses: int | None = Field(None, ge=1)
+    uses: int = 0  # read-only: how many paid orders used it
     is_active: bool = True
+    once_per_customer: bool | None = False  # one use per phone number / account (e.g. "10% off your first order")
 
 
 class WebPushKeys(BaseModel):

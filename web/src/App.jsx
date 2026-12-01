@@ -1,5 +1,5 @@
 import { BusyOverlay, CartDrawer, Footer, Header, TabBar } from "./components.jsx";
-import Account from "./pages/Account.jsx";
+import Account, { ResetPassword } from "./pages/Account.jsx";
 import Book from "./pages/Book.jsx";
 import BookingStatus from "./pages/BookingStatus.jsx";
 import Checkout from "./pages/Checkout.jsx";
@@ -16,6 +16,7 @@ function Routes() {
   else if (path === "/checkout") page = <Checkout />;
   else if (path === "/book") page = <Book />;
   else if (path === "/account") page = <Account />;
+  else if (path === "/reset") page = <ResetPassword />;
   else if (path === "/t/checkout") page = <TableCheckout />;
   else if ((m = path.match(/^\/t\/([^/]+)$/))) page = <TableMenu key={m[1]} token={decodeURIComponent(m[1])} />;
   else if ((m = path.match(/^\/order\/(\d+)$/))) page = <Track key={m[1]} id={Number(m[1])} />;

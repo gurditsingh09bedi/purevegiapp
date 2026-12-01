@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import jwt
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from ..config import AppConfig
@@ -108,7 +108,24 @@ def _price_item(db: Session, line: OrderItemIn) -> OrderItem:
     )
 
 
-def _promotion_discount(db: Session, code: str | None, subtotal: int, fee: int, now: datetime) -> tuple[int, Promotion | None]:
+def _used_before(db: Session, p: Promotion, phone: str, user_id: int | None, email: str | None) -> bool:
+    """Has this customer (same phone number, account or email) already had this offer on a paid order?"""
+    who = []
+    if phone:
+        who.append(Order.customer_phone == phone)
+    if user_id:
+        who.append(Order.user_id == user_id)
+    if email:
+        who.append(func.lower(Order.customer_email) == email.lower())
+    if not who:
+        return False
+    q = select(Order.id).where(Order.promotion_id == p.id, Order.paid_at.is_not(None),
+                               Order.status.notin_([Status.CANCELLED, Status.REJECTED]), or_(*who))
+    return db.scalar(q.limit(1)) is not None
+
+
+def _promotion_discount(db: Session, code: str | None, subtotal: int, fee: int, now: datetime,
+                        who: tuple[str, int | None, str | None] = ("", None, None)) -> tuple[int, Promotion | None]:
     q = select(Promotion).where(Promotion.is_active.is_(True))
     q = q.where(Promotion.code == code.strip().upper()) if code else q.where(Promotion.code.is_(None))
     best, best_promo = 0, None
@@ -118,6 +135,10 @@ def _promotion_discount(db: Session, code: str | None, subtotal: int, fee: int, 
         if p.max_uses is not None and p.uses >= p.max_uses:
             continue
         if subtotal < p.min_spend_pence:
+            continue
+        if p.once_per_customer and _used_before(db, p, *who):
+            if code:
+                raise OrderError("you've already used this offer code - it's one per customer")
             continue
         amount = {"percent": subtotal * p.value // 100, "amount": p.value, "free_delivery": fee}.get(p.kind, 0)
         amount = min(amount, subtotal + fee)
@@ -178,6 +199,9 @@ def create_order(
 
     if data.type is not OrderType.DINE_IN and user is None and not (data.customer_name and data.customer_phone):
         raise OrderError("please give your name and phone number so we can update you")
+    phone = data.customer_phone or (user.phone or "" if user else "")
+    if phone and db.scalar(select(User.id).where(User.phone == phone, User.is_active.is_(False))):
+        raise OrderError("sorry, we can't take online orders from this phone number - please call the restaurant", 403)
 
     lines = [_price_item(db, line) for line in data.items]
     subtotal = sum(li.unit_price_pence * li.quantity for li in lines)
@@ -220,9 +244,9 @@ def create_order(
         order.channel = "table"
         order.pay_code = _new_pay_code(db)
 
-    order.discount_pence, promo = _promotion_discount(db, data.promo_code, subtotal, order.delivery_fee_pence, now)
-    if promo:
-        promo.uses += 1
+    who = (order.customer_phone, order.user_id, order.customer_email or (user.email if user else None))
+    order.discount_pence, promo = _promotion_discount(db, data.promo_code, subtotal, order.delivery_fee_pence, now, who)
+    order.promotion_id = promo.id if promo else None  # counted as "used" once the order is paid
     order.subtotal_pence = subtotal
     order.total_pence = subtotal + order.delivery_fee_pence + order.tip_pence - order.discount_pence
 
@@ -350,6 +374,10 @@ def mark_paid(db: Session, outbox: Outbox, order: Order, settings: RestaurantSet
         return order  # webhook retries are harmless
     order.paid_at = now
     order.payment_method = order.payment_method or "online"
+    if order.promotion_id:
+        promo = db.get(Promotion, order.promotion_id)
+        if promo:
+            promo.uses += 1
     order.hold_expires_at = None
     move(db, outbox, order, Status.PLACED, None, settings, now)
     if settings.auto_accept:

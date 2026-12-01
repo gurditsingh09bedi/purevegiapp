@@ -4,7 +4,7 @@ import { dayAndTime, money, toPence } from "../format.js";
 import { attempt, Field, Loading, PageHead, Toggle, useLoad } from "../ui.jsx";
 
 const KIND_LABEL = { percent: "% off", amount: "£ off", free_delivery: "Free delivery" };
-const blank = { name: "", code: "", kind: "percent", value: 10, min_spend_pence: 0, starts_at: "", ends_at: "", max_uses: "", is_active: true };
+const blank = { name: "", code: "", kind: "percent", value: 10, min_spend_pence: 0, starts_at: "", ends_at: "", max_uses: "", is_active: true, once_per_customer: false };
 
 function describe(p) {
   if (p.kind === "percent") return `${p.value}% off`;
@@ -28,6 +28,7 @@ export default function Offers() {
       starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : null,
       ends_at: f.ends_at ? new Date(f.ends_at).toISOString() : null,
       max_uses: f.max_uses ? Number(f.max_uses) : null,
+      once_per_customer: !!f.once_per_customer,
       is_active: true,
     };
     const ok = await attempt(() => api("/admin/promotions", { method: "POST", body }), "Offer created");
@@ -59,7 +60,8 @@ export default function Offers() {
             </Field>
           )}
           <Field label="Minimum spend (£)"><input type="number" min="0" step="0.01" defaultValue="0" onChange={(e) => set("min_spend_pence")(toPence(e.target.value))} /></Field>
-          <Field label="Max uses" hint="Empty = unlimited"><input type="number" min="1" value={f.max_uses} onChange={(e) => set("max_uses")(e.target.value)} /></Field>
+          <Field label="Max uses" hint="Empty = unlimited. Counts paid orders only"><input type="number" min="1" value={f.max_uses} onChange={(e) => set("max_uses")(e.target.value)} /></Field>
+          <Toggle checked={!!f.once_per_customer} onChange={set("once_per_customer")} label="Once per customer (same phone number, account or email)" />
           <Field label="Starts"><input type="datetime-local" value={f.starts_at} onChange={(e) => set("starts_at")(e.target.value)} /></Field>
           <Field label="Ends"><input type="datetime-local" value={f.ends_at} onChange={(e) => set("ends_at")(e.target.value)} /></Field>
         </div>

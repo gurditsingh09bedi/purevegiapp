@@ -258,6 +258,7 @@ export function PayStep({ order }) {
     api(`/orders/${order.id}/pay`, { method: "POST", headers: orderHeaders(order.id) })
       .then(async (p) => {
         if (!live) return;
+        if (p.free) { navigate(`/order/${order.id}`); return; } // an offer paid for everything
         if (p.dev_mode) return setState({ dev: true, amount: p.amount_pence });
         if (!STRIPE_PK) return setState({ error: "Card payments aren't set up yet. Please call us to complete this order." });
         const Stripe = await loadStripe();

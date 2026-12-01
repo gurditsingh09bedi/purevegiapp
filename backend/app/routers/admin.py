@@ -11,18 +11,21 @@ from sqlalchemy.orm import Session
 from ..config import AppConfig
 from ..db import get_db
 from ..deps import admin_only, config, settings
+from ..domain.identity import email_key, password_problem
 from ..domain.order_flow import Status
 from ..domain.settings import RestaurantSettings
 from ..models import Category, DiningTable, MenuItem, Option, OptionGroup, Order, Photo, Promotion, Role, TableSession, User
 from ..schemas import (
     CategoryIn,
     CategoryOut,
+    CustomerOut,
     MenuItemIn,
     MenuItemOut,
     NotifyTestIn,
     OrderOut,
     PromotionIO,
     StaffIn,
+    StaffPasswordIn,
     TableIn,
     TableOut,
     UserOut,
@@ -219,30 +222,94 @@ def list_staff(db: Session = Depends(get_db)):
     return db.scalars(select(User).where(User.role != Role.CUSTOMER).order_by(User.id)).all()
 
 
+def _may_manage(actor: User, u: User) -> None:
+    """Managers look after kitchen, front-of-house and driver logins; only the owner looks after managers;
+    nobody can lock out or reset an owner from here."""
+    if u.role == Role.OWNER:
+        raise HTTPException(409, "the owner's login can't be changed here (the owner changes their own password)")
+    if u.role == Role.MANAGER and actor.role != Role.OWNER:
+        raise HTTPException(403, "only the owner can change a manager's login")
+
+
 @router.post("/staff/{user_id}/active", response_model=UserOut)
-def set_staff_active(user_id: int, active: bool, db: Session = Depends(get_db)):
-    """Switch a staff login off when someone leaves (their history stays)."""
+def set_staff_active(user_id: int, active: bool, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
+    """Switch a staff login off when someone leaves (their history stays). They are logged out at once."""
     u = db.get(User, user_id) or _404("staff member")
-    if u.role == Role.OWNER and not active:
-        raise HTTPException(409, "the owner account can't be switched off")
+    if u.role == Role.CUSTOMER:
+        raise HTTPException(404, "staff member not found")
+    _may_manage(actor, u)
     u.is_active = active
     db.commit()
     return u
 
 
+@router.post("/staff/{user_id}/password", status_code=204)
+def reset_staff_password(user_id: int, body: StaffPasswordIn, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
+    """Give a member of staff a new password (forgotten, or someone else knew it). Logs them out everywhere."""
+    u = db.get(User, user_id) or _404("staff member")
+    if u.role == Role.CUSTOMER:
+        raise HTTPException(404, "staff member not found")
+    _may_manage(actor, u)
+    if problem := password_problem(body.password, u.email or "", u.name):
+        raise HTTPException(422, problem)
+    u.password_hash = hash_password(body.password)
+    db.commit()
+
+
 @router.post("/staff", response_model=UserOut, status_code=201)
 def create_staff(body: StaffIn, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
+    from .auth import find_duplicate
+
     if body.role in {Role.OWNER, Role.CUSTOMER}:
         raise HTTPException(422, "staff can be kitchen, waiter, driver or manager")
     if body.role == Role.MANAGER and actor.role != Role.OWNER:
         raise HTTPException(403, "only the owner can add managers")
-    if db.scalar(select(User).where(User.email == body.email.lower())):
-        raise HTTPException(409, "an account with this email already exists")
-    u = User(name=body.name, email=body.email.lower(), phone=body.phone,
+    if dup := find_duplicate(db, body.email, body.phone):
+        raise HTTPException(409, dup.split(" - ")[0])
+    if problem := password_problem(body.password, body.email, body.name):
+        raise HTTPException(422, problem)
+    u = User(name=body.name.strip(), email=body.email.lower(), email_key=email_key(body.email), phone=body.phone,
              password_hash=hash_password(body.password), role=body.role)
     db.add(u)
     db.commit()
     return u
+
+
+# --- Customers: find an account, block someone abusing the site ----------------------------
+
+
+@router.get("/customers", response_model=list[CustomerOut])
+def find_customers(q: str = "", db: Session = Depends(get_db), cfg: AppConfig = Depends(config)):
+    """Search by name, email or phone (any spelling of the number). Newest first, at most 50."""
+    from ..domain.identity import uk_phone_or_raw
+
+    query = select(User).where(User.role == Role.CUSTOMER)
+    text = q.strip()
+    if text:
+        like = f"%{text.lower()}%"
+        phone = uk_phone_or_raw(text)
+        cond = func.lower(User.name).like(like) | func.lower(User.email).like(like) | (User.phone == phone)
+        digits = "".join(ch for ch in text if ch.isdigit())
+        if len(digits) >= 5:
+            cond = cond | User.phone.like(f"%{digits[-9:]}%")
+        query = query.where(cond)
+    if cfg.developers:
+        query = query.where(func.lower(User.email).notin_(sorted(cfg.developers)))
+    users = db.scalars(query.order_by(User.id.desc()).limit(50)).all()
+    counts = dict(db.execute(select(Order.user_id, func.count()).where(Order.user_id.in_([u.id for u in users]))
+                             .group_by(Order.user_id)).all()) if users else {}
+    return [CustomerOut.model_validate(u).model_copy(update={"orders": counts.get(u.id, 0)}) for u in users]
+
+
+@router.post("/customers/{user_id}/active", response_model=CustomerOut)
+def set_customer_active(user_id: int, active: bool, db: Session = Depends(get_db)):
+    """Block (or unblock) a customer: they are logged out, can't log in, and their phone number can't place orders."""
+    u = db.get(User, user_id)
+    if u is None or u.role != Role.CUSTOMER:
+        raise HTTPException(404, "customer not found")
+    u.is_active = active
+    db.commit()
+    return CustomerOut.model_validate(u)
 
 
 # --- Tables ------------------------------------------------------------------------------

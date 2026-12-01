@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import AppConfig, get_config
 from .db import get_db
+from .domain.identity import password_stamp
 from .domain.settings import RestaurantSettings
 from .models import ADMIN_ROLES, Role, User, utcnow
 from .security import decode_token
@@ -43,6 +44,8 @@ def optional_user(
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "account not found")
+    if payload.get("pw") != password_stamp(user.password_hash):  # the password changed since this login
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "please log in again")
     return user
 
 

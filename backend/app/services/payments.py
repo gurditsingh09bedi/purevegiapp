@@ -57,6 +57,13 @@ def parse_webhook(payload: bytes, signature: str, cfg: AppConfig):
     return stripe.Webhook.construct_event(payload, signature, cfg.stripe_webhook_secret)
 
 
+def refund_intent(intent_id: str, cfg: AppConfig, key: str) -> str | None:
+    """Give a whole payment back (e.g. it arrived after the order was cancelled)."""
+    if not cfg.stripe_secret_key:
+        return None
+    return stripe.Refund.create(payment_intent=intent_id, api_key=cfg.stripe_secret_key, idempotency_key=f"refund-{key}").id
+
+
 def refund(order: Order, cfg: AppConfig) -> str | None:
     """Full refund for a paid order. Returns the Stripe refund id (None in dev mode)."""
     if not order.paid_at or not order.stripe_payment_intent_id or not cfg.stripe_secret_key:
