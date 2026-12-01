@@ -610,3 +610,29 @@ def test_till_note_per_dish_reaches_kitchen(client):
     queue = c.get("/kitchen/queue", headers=owner).json()
     ticket = next(t for t in queue if t["order"]["id"] == r.json()["id"])
     assert ticket["order"]["items"][0]["notes"] == "No onion, Extra spicy"
+
+
+def test_first_start_on_a_new_live_server(tmp_path, monkeypatch):
+    """Render: an empty database gets the owner login, menu and tables from PV_OWNER_EMAIL / PV_OWNER_PASSWORD."""
+    monkeypatch.setenv("PV_DATABASE_URL", f"sqlite:///{tmp_path}/fresh.db")
+    monkeypatch.setenv("PV_JWT_SECRET", "test-secret-that-is-long-enough-for-hs256-signing")
+    monkeypatch.setenv("PV_OWNER_EMAIL", "Boss@PureVegi.co.uk")
+    monkeypatch.setenv("PV_OWNER_PASSWORD", "a-long-owner-pass-42")
+    monkeypatch.setenv("PV_EXTRA_ORIGINS", "https://purevegi-web.onrender.com, https://purevegi-staff.onrender.com/")
+    from app import config, db, main
+
+    config.get_config.cache_clear()
+    db.init_engine()
+    from app.db import Base
+
+    Base.metadata.create_all(db.get_engine())
+    main._first_owner()
+    main._first_owner()  # a restart changes nothing
+    from fastapi.testclient import TestClient
+
+    with TestClient(main.app) as c:
+        assert login(c, "boss@purevegi.co.uk", "a-long-owner-pass-42")
+        assert c.get("/menu").json()
+    cfg = config.get_config()
+    assert "https://purevegi-staff.onrender.com" in cfg.allowed_origins
+    config.get_config.cache_clear()

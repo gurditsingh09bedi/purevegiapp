@@ -93,9 +93,9 @@ def monitor(db: Session = Depends(get_db), cfg: AppConfig = Depends(config), s: 
           "Only real Stripe payments count" if not cfg.dev_payments
           else "The 'Pay (test)' button works: anyone with the link can mark an order paid",
           "Keep the Codespaces ports Private, and set PV_DEV_PAYMENTS=false when live")
-    local = [o for o in cfg.cors_origins if "localhost" in o or "127.0.0.1" in o or o == "*"]
+    local = [o for o in cfg.allowed_origins if "localhost" in o or "127.0.0.1" in o or o == "*"]
     c.add(S, "Allowed websites (CORS)", "ok" if not local else ("fail" if cfg.is_prod else "warn"),
-          ", ".join(cfg.cors_origins) or "none", "Set PV_CORS_ORIGINS to only your real website addresses")
+          ", ".join(cfg.allowed_origins) or "none", "Set PV_CORS_ORIGINS to only your real website addresses")
     c.add(S, "API list hidden", "ok" if cfg.is_prod else "warn",
           "The /docs page is off" if cfg.is_prod else "The /docs page lists every API address (fine for testing)",
           "Turns off by itself with PV_ENV=prod")

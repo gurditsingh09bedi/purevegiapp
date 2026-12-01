@@ -1,0 +1,144 @@
+# Render Blueprint: the whole of Pure Vegi on render.com.
+# Render dashboard > New > Blueprint > pick this GitHub repo. Every `git push` to main deploys again.
+#
+#   purevegi-db     PostgreSQL database (orders, menu, photos...)
+#   purevegi-api    the server (API + notifications), https://purevegi-api.onrender.com
+#   purevegi-web    the customer website   -> purevegi.co.uk / www.purevegi.co.uk
+#   purevegi-staff  the staff app          -> staff.purevegi.co.uk
+#
+# Values marked `sync: false` are typed in by you in the Render dashboard (never put them in this file).
+
+databases:
+  - name: purevegi-db
+    plan: basic-256mb
+    region: frankfurt
+    databaseName: purevegi
+    user: purevegi
+
+services:
+  - type: web
+    name: purevegi-api
+    runtime: python
+    plan: starter
+    region: frankfurt
+    rootDir: backend
+    buildCommand: pip install .
+    # --proxy-headers: see the customer's real address behind Render (needed for the password-guessing limits)
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: PV_ENV
+        value: prod
+      - key: PV_DATABASE_URL
+        fromDatabase:
+          name: purevegi-db
+          property: connectionString
+      - key: PV_JWT_SECRET
+        generateValue: true
+      - key: PV_DEV_PAYMENTS
+        value: "false"
+      - key: PV_WORKER_IN_API
+        value: "true"
+      - key: PV_CORS_ORIGINS
+        value: '["https://purevegi.co.uk","https://www.purevegi.co.uk","https://staff.purevegi.co.uk"]'
+      - key: PV_EXTRA_ORIGINS
+        value: https://purevegi-web.onrender.com,https://purevegi-staff.onrender.com
+      - key: PV_SITE_URL
+        value: https://purevegi.co.uk
+      # Your own (developer) login email: only it sees the hidden Security monitor
+      - key: PV_DEVELOPER_EMAILS
+        sync: false
+      # The first owner login, made on the very first start. Remove both after you've logged in once.
+      - key: PV_OWNER_EMAIL
+        sync: false
+      - key: PV_OWNER_PASSWORD
+        sync: false
+      # Card payments (Stripe dashboard > Developers)
+      - key: PV_STRIPE_SECRET_KEY
+        sync: false
+      - key: PV_STRIPE_WEBHOOK_SECRET
+        sync: false
+      # Email (optional): e.g. Gmail with an app password
+      - key: PV_SMTP_HOST
+        sync: false
+      - key: PV_SMTP_USER
+        sync: false
+      - key: PV_SMTP_PASSWORD
+        sync: false
+      # Browser notifications (optional): python -m app.vapid makes the pair
+      - key: PV_VAPID_PUBLIC_KEY
+        sync: false
+      - key: PV_VAPID_PRIVATE_KEY
+        sync: false
+
+  - type: web
+    name: purevegi-web
+    runtime: static
+    rootDir: web
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: purevegi-api
+          property: host
+      - key: VITE_STRIPE_PK
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+
+  - type: web
+    name: purevegi-staff
+    runtime: static
+    rootDir: admin
+    buildCommand: npm install --no-audit --no-fund && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: purevegi-api
+          property: host
+      - key: VITE_SITE_URL
+        value: https://purevegi.co.uk
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains

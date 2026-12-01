@@ -45,6 +45,28 @@ def _apply_upgrades() -> None:
         db.close()
 
 
+def _first_owner() -> None:
+    """A brand-new live server: make settings, the menu, tables and the owner login from PV_OWNER_EMAIL /
+    PV_OWNER_PASSWORD. Does nothing once an owner exists (later password changes happen in the app)."""
+    from sqlalchemy import select
+
+    from . import seed
+    from .db import get_db
+    from .models import Role, User
+
+    cfg = get_config()
+    if not (cfg.owner_email and cfg.owner_password):
+        return
+    db = next(get_db())
+    try:
+        has_owner = db.scalar(select(User).where(User.role == Role.OWNER))
+    finally:
+        db.close()
+    if not has_owner:
+        seed.run(cfg.owner_email, cfg.owner_password)
+        print(f"Made the owner login {cfg.owner_email}, the menu and tables 1-10")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # New tables and new (optional) columns are added by themselves, on the live server too.
@@ -52,6 +74,13 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     _apply_upgrades()
+    _first_owner()
+    if get_config().worker_in_api:
+        import threading
+
+        from .worker import main as worker_loop
+
+        threading.Thread(target=worker_loop, name="notifications", daemon=True).start()
     yield
 
 
@@ -76,7 +105,7 @@ async def security_headers(request, call_next):
     return response
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_config().cors_origins,
+    allow_origins=get_config().allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

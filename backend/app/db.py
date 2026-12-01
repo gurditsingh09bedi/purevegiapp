@@ -17,6 +17,10 @@ _SessionLocal: sessionmaker[Session] | None = None
 def init_engine(url: str | None = None):
     global _engine, _SessionLocal
     url = url or get_config().database_url
+    # Hosts like Render hand out "postgres://..." addresses; SQLAlchemy needs the driver named.
+    for plain in ("postgres://", "postgresql://"):
+        if url.startswith(plain):
+            url = "postgresql+psycopg://" + url[len(plain):]
     kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {"pool_pre_ping": True}
     _engine = create_engine(url, **kwargs)
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)

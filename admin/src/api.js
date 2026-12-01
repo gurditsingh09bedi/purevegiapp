@@ -1,8 +1,10 @@
 // Thin client for the Pure Vegi API.
 const env = import.meta.env || {};
 // Empty = same address as this app (development proxy, or API served behind the same domain).
-export const API_URL = (env.VITE_API_URL || "").replace(/\/$/, "");
-export const SITE_URL = (env.VITE_SITE_URL || "https://purevegi.co.uk").replace(/\/$/, "");
+// A bare host name (as the hosting passes it, e.g. "purevegi-api.onrender.com") gets https:// added.
+const withScheme = (u) => (u && !/^https?:\/\//.test(u) ? `https://${u}` : u || "");
+export const API_URL = withScheme(env.VITE_API_URL).replace(/\/$/, "");
+export const SITE_URL = withScheme(env.VITE_SITE_URL || "https://purevegi.co.uk").replace(/\/$/, "");
 
 const TOKEN_KEY = "pv_staff_token";
 

@@ -50,8 +50,21 @@ class AppConfig(BaseSettings):
     # Security monitor; nobody else (not even the owner) sees that it exists.
     developer_emails: str = ""
 
+    # First start on a new server: make the owner login (then remove these two from the host's settings).
+    owner_email: str = ""
+    owner_password: str = ""
+    # Send notifications from inside the API process (saves running a separate worker on small hosting).
+    worker_in_api: bool = False
+    # Extra allowed website addresses, comma separated (e.g. the Render addresses next to the real domain).
+    extra_origins: str = ""
+
     # Lets staff mark test orders as paid without Stripe. Never on in production.
     dev_payments: bool = True
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        extra = [o.strip().rstrip("/") for o in self.extra_origins.split(",") if o.strip()]
+        return [*self.cors_origins, *extra]
 
     @property
     def developers(self) -> set[str]:
@@ -69,8 +82,10 @@ def get_config() -> AppConfig:
         # Refuse to start a live server with test settings.
         if cfg.jwt_secret == "change-me" or len(cfg.jwt_secret) < 32:
             raise RuntimeError("set PV_JWT_SECRET to a long random string (32+ characters) in production")
+        if cfg.owner_password and len(cfg.owner_password) < 10:
+            raise RuntimeError("PV_OWNER_PASSWORD must be at least 10 characters")
         if cfg.dev_payments:
             raise RuntimeError("set PV_DEV_PAYMENTS=false in production")
-        if any("localhost" in o or "127.0.0.1" in o or o == "*" for o in cfg.cors_origins):
+        if any("localhost" in o or "127.0.0.1" in o or o == "*" for o in cfg.allowed_origins):
             raise RuntimeError("set PV_CORS_ORIGINS to the real website addresses in production")
     return cfg
