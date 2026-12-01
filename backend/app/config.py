@@ -36,14 +36,14 @@ class AppConfig(BaseSettings):
     smtp_port: int = 587  # 465 = SSL, 587 = STARTTLS
     smtp_user: str | None = None
     smtp_password: str | None = None
-    smtp_from: str | None = None  # e.g. "Pure Vegi <bookings@purevegi.co.uk>"; defaults to smtp_user
+    smtp_from: str | None = None  # e.g. "Pure Vegi <bookings@purevegi.store>"; defaults to smtp_user
 
     # Browser notifications (Web Push). Make a pair with: python -m app.vapid
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
-    vapid_subject: str = "mailto:hello@purevegi.co.uk"
+    vapid_subject: str = "mailto:hello@purevegi.store"
 
-    # The customer website's address, for links in texts (e.g. https://purevegi.co.uk). Optional.
+    # The customer website's address, for links in texts (e.g. https://purevegi.store). Optional.
     site_url: str = ""
 
     # The developer's login email(s), comma separated. Only these accounts can open the hidden

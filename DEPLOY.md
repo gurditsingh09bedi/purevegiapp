@@ -5,8 +5,8 @@ Everything is described in `render.yaml`. After the first set-up, every `git pus
 | Part | Render name | Address |
 |---|---|---|
 | Server (API + notifications) | purevegi-api | https://purevegi-api.onrender.com |
-| Customer website | purevegi-web | purevegi.co.uk, www.purevegi.co.uk |
-| Staff app | purevegi-staff | staff.purevegi.co.uk |
+| Customer website | purevegi-web | purevegi.store, www.purevegi.store |
+| Staff app | purevegi-staff | staff.purevegi.store |
 | Database | purevegi-db | (private) |
 
 ## 1. Create everything
@@ -21,10 +21,10 @@ Everything is described in `render.yaml`. After the first set-up, every `git pus
 5. Open the staff app address, log in as the owner. Then in Render remove `PV_OWNER_PASSWORD` (it is only used once).
 
 ## 2. Your domain
-In Render, open **purevegi-web > Settings > Custom domains**, add `purevegi.co.uk` and `www.purevegi.co.uk`.
-Open **purevegi-staff > Settings > Custom domains**, add `staff.purevegi.co.uk`.
+In Render, open **purevegi-web > Settings > Custom domains**, add `purevegi.store` and `www.purevegi.store`.
+Open **purevegi-staff > Settings > Custom domains**, add `staff.purevegi.store`.
 Render shows the DNS records; add them where the domain was bought:
-- `purevegi.co.uk`: an **A** record to Render's IP shown on screen (or ALIAS/ANAME if offered)
+- `purevegi.store`: an **A** record to Render's IP shown on screen (or ALIAS/ANAME if offered)
 - `www` and `staff`: **CNAME** records to the `.onrender.com` addresses shown
 HTTPS certificates are made by Render automatically once DNS works (minutes to a few hours).
 
@@ -35,6 +35,6 @@ HTTPS certificates are made by Render automatically once DNS works (minutes to a
    events `payment_intent.succeeded`; put its signing secret in `PV_STRIPE_WEBHOOK_SECRET`.
 
 ## 4. After going live
-- Print the table QR codes from **Tables** (they open purevegi.co.uk).
+- Print the table QR codes from **Tables** (they open purevegi.store).
 - Give each member of staff their own login in **Staff**.
 - Check the Security monitor (your developer login) is all green.

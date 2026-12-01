@@ -14,7 +14,7 @@ import * as Haptics from "expo-haptics";
 import Constants from "expo-constants";
 
 const extra = Constants.expoConfig?.extra ?? {};
-const SITE_URL = (extra.siteUrl || "https://purevegi.co.uk").replace(/\/$/, "");
+const SITE_URL = (extra.siteUrl || "https://purevegi.store").replace(/\/$/, "");
 
 const hostOf = (url) => (url.match(/^https?:\/\/([^/?#:]+)/i) || [])[1]?.toLowerCase() || "";
 const SITE_HOST = hostOf(SITE_URL);

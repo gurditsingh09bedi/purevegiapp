@@ -80,5 +80,5 @@ It opens WhatsApp on the device being used (phone app, or WhatsApp Web on a comp
 Set the website address so texts and emails link to the customer's booking or order page:
 
 ```
-PV_SITE_URL=https://purevegi.co.uk
+PV_SITE_URL=https://purevegi.store
 ```

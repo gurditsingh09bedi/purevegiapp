@@ -3,8 +3,8 @@
 #
 #   purevegi-db     PostgreSQL database (orders, menu, photos...)
 #   purevegi-api    the server (API + notifications), https://purevegi-api.onrender.com
-#   purevegi-web    the customer website   -> purevegi.co.uk / www.purevegi.co.uk
-#   purevegi-staff  the staff app          -> staff.purevegi.co.uk
+#   purevegi-web    the customer website   -> purevegi.store / www.purevegi.store
+#   purevegi-staff  the staff app          -> staff.purevegi.store
 #
 # Values marked `sync: false` are typed in by you in the Render dashboard (never put them in this file).
 
@@ -43,11 +43,11 @@ services:
       - key: PV_WORKER_IN_API
         value: "true"
       - key: PV_CORS_ORIGINS
-        value: '["https://purevegi.co.uk","https://www.purevegi.co.uk","https://staff.purevegi.co.uk"]'
+        value: '["https://purevegi.store","https://www.purevegi.store","https://staff.purevegi.store"]'
       - key: PV_EXTRA_ORIGINS
         value: https://purevegi-web.onrender.com,https://purevegi-staff.onrender.com
       - key: PV_SITE_URL
-        value: https://purevegi.co.uk
+        value: https://purevegi.store
       # Your own (developer) login email: only it sees the hidden Security monitor
       - key: PV_DEVELOPER_EMAILS
         sync: false
@@ -121,7 +121,7 @@ services:
           name: purevegi-api
           property: host
       - key: VITE_SITE_URL
-        value: https://purevegi.co.uk
+        value: https://purevegi.store
     routes:
       - type: rewrite
         source: /*

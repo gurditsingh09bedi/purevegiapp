@@ -95,7 +95,7 @@ def forgot_password(body: ForgotIn, request: Request, db: Session = Depends(get_
     if user is None or not user.is_active or not user.email:
         return None
     token = create_token(str(user.id), cfg.jwt_secret, 30, kind="reset", pw=password_stamp(user.password_hash))
-    site = cfg.site_url.rstrip("/") or "https://purevegi.co.uk"
+    site = cfg.site_url.rstrip("/") or "https://purevegi.store"
     Sender(cfg).email(user.email, "Reset your password",
                       f"Hi {user.name}, tap the button to choose a new password. The link works once, for 30 minutes.\n"
                       "If you didn't ask for this, you can ignore this email: your password stays the same.",

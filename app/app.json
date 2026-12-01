@@ -22,7 +22,7 @@
       ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 220, "resizeMode": "contain", "backgroundColor": "#023E32" }]
     ],
     "extra": {
-      "siteUrl": "https://purevegi.co.uk",
+      "siteUrl": "https://purevegi.store",
       "eas": { "projectId": "" }
     }
   }

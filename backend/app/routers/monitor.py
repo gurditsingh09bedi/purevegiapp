@@ -101,7 +101,7 @@ def monitor(db: Session = Depends(get_db), cfg: AppConfig = Depends(config), s: 
           "Turns off by itself with PV_ENV=prod")
     https = cfg.site_url.startswith("https://")
     c.add(S, "HTTPS website address", "ok" if https else "warn", cfg.site_url or "PV_SITE_URL not set",
-          "Set PV_SITE_URL=https://purevegi.co.uk once the website is live")
+          "Set PV_SITE_URL=https://purevegi.store once the website is live")
     if cfg.stripe_secret_key:
         live = cfg.stripe_secret_key.startswith(("sk_live", "rk_live"))
         c.add(S, "Stripe card payments", "ok" if cfg.stripe_webhook_secret else "fail",

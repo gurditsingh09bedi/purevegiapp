@@ -4,7 +4,7 @@ const env = import.meta.env || {};
 // A bare host name (as the hosting passes it, e.g. "purevegi-api.onrender.com") gets https:// added.
 const withScheme = (u) => (u && !/^https?:\/\//.test(u) ? `https://${u}` : u || "");
 export const API_URL = withScheme(env.VITE_API_URL).replace(/\/$/, "");
-export const SITE_URL = withScheme(env.VITE_SITE_URL || "https://purevegi.co.uk").replace(/\/$/, "");
+export const SITE_URL = withScheme(env.VITE_SITE_URL || "https://purevegi.store").replace(/\/$/, "");
 
 const TOKEN_KEY = "pv_staff_token";
 

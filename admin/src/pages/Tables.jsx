@@ -121,7 +121,7 @@ export default function Tables() {
           </table>
         )}
       </Loading>
-      <p className="muted small">QR codes open {site}. {site === SITE_URL ? "" : "That's the test website: print the QR codes once the website is live, so they open purevegi.co.uk."}</p>
+      <p className="muted small">QR codes open {site}. {site === SITE_URL ? "" : "That's the test website: print the QR codes once the website is live, so they open purevegi.store."}</p>
 
       {showQr && (
         <div className="modal-back" onClick={() => setShowQr(null)}>
