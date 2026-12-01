@@ -2,7 +2,7 @@
 // then complete the sale. It goes straight to the kitchen screen, already paid.
 // Tables that are ready to pay (from their phone: "Pay at the till") are listed too.
 import { useEffect, useMemo, useState } from "react";
-import { api, kitchenSocket } from "../api.js";
+import { api, kitchenSocket, photoUrl } from "../api.js";
 import { money } from "../format.js";
 import { attempt, toast, useLoad } from "../ui.jsx";
 
@@ -111,7 +111,8 @@ export default function Till() {
         {menu.loading && !menu.data && <p className="muted">Loading menu…</p>}
         <div className="till-grid">
           {(current?.items || []).map((i) => (
-            <button key={i.id} className={`till-item ${i.is_available ? "" : "sold"}`} onClick={() => tap(i)} disabled={!i.is_available}>
+            <button key={i.id} className={`till-item ${i.is_available ? "" : "sold"} ${i.image_url ? "has-photo" : ""}`} onClick={() => tap(i)} disabled={!i.is_available}>
+              {i.image_url && <img src={photoUrl(i.image_url)} alt="" loading="lazy" />}
               <b>{i.name}</b>
               <span>{i.is_available ? money(i.price_pence) : "Sold out"}{i.option_groups.length ? " +" : ""}</span>
             </button>
