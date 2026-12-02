@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,6 +24,7 @@ from ..schemas import (
     NotifyTestIn,
     OrderOut,
     PromotionIO,
+    ReportIn,
     StaffIn,
     StaffPasswordIn,
     TableIn,
@@ -399,9 +400,18 @@ def sales_report(start: datetime, end: datetime, db: Session = Depends(get_db)):
     return [{"type": t.value, "orders": n, "total_pence": total or 0, "tips_pence": tips or 0} for t, n, total, tips in rows]
 
 
-@router.get("/reports/payments")
-def payments_report(start: datetime, end: datetime, db: Session = Depends(get_db)):
-    """Paid sales between two times by how they were paid: card / cash at the till, or online (pence)."""
+@router.post("/reports/payments")
+def payments_report(body: ReportIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
+    """Paid sales between two times by how they were paid: card / cash at the till, or online (pence).
+    The takings are private: the owner or manager types their own password again every time."""
+    from ..ratelimit import client_ip, hit, note
+    from ..security import verify_password
+
+    hit(f"takings:{actor.id}", 10, 900)
+    if not actor.password_hash or not verify_password(body.password, actor.password_hash):
+        note("login_failed", f"{actor.email} (takings password) from {client_ip(request)}")
+        raise HTTPException(403, "that password isn't right")  # 403, not 401: a typo must not log you out
+    start, end = body.start, body.end
     rows = db.execute(
         select(Order.payment_method, func.count(Order.id), func.sum(Order.total_pence))
         .where(Order.paid_at >= start, Order.paid_at < end, Order.status.not_in([Status.REJECTED, Status.CANCELLED]))

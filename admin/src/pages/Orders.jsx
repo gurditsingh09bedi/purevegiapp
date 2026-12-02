@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { clock, dayAndTime, money, STATUS_LABEL, TYPE_LABEL } from "../format.js";
 import { Loading, PageHead, useLoad } from "../ui.jsx";
@@ -9,12 +9,6 @@ export default function Orders() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(null);
   const state = useLoad(() => api("/admin/orders", { query: { status: status || undefined, limit: 200 } }), [status]);
-  const takings = useLoad(() => {
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const end = new Date(start.getTime() + 86400000);
-    return api("/admin/reports/payments", { query: { start: start.toISOString(), end: end.toISOString() } });
-  });
-  const by = Object.fromEntries((takings.data || []).map((r) => [r.method, r]));
 
   return (
     <>
@@ -24,13 +18,7 @@ export default function Orders() {
         </select>
         <button className="btn ghost" onClick={state.reload}>Refresh</button>
       </PageHead>
-      {takings.data && (
-        <section className="cards takings" aria-label="Today's takings">
-          {[["card", "💳 Card (till)"], ["cash", "💷 Cash (till)"], ["online", "🌐 Online"]].map(([k, label]) => (
-            <div key={k} className="card stat"><span className="muted">{label}</span><b>{money(by[k]?.total_pence || 0)}</b><span className="muted small">{by[k]?.orders || 0} sales today</span></div>
-          ))}
-        </section>
-      )}
+      <Takings />
       <Loading state={state}>
         {(orders) =>
           orders.length === 0 ? <p className="muted">No orders yet.</p> : (
@@ -77,5 +65,81 @@ export default function Orders() {
         }
       </Loading>
     </>
+  );
+}
+
+// Today's takings stay hidden. Showing them needs the owner's or manager's own password, every time, and they
+// hide again by themselves after 60 seconds (or when you leave the page).
+const SHOW_FOR = 60;
+
+function Takings() {
+  const [rows, setRows] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const [pw, setPw] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(0);
+
+  useEffect(() => {
+    if (!rows) return undefined;
+    setLeft(SHOW_FOR);
+    const t = setInterval(() => setLeft((l) => {
+      if (l <= 1) { setRows(null); return 0; }
+      return l - 1;
+    }), 1000);
+    const hide = () => document.visibilityState === "hidden" && setRows(null);
+    document.addEventListener("visibilitychange", hide);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", hide); };
+  }, [rows]);
+
+  async function show(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getTime() + 86400000);
+    try {
+      const r = await api("/admin/reports/payments", { method: "POST", body: { start: start.toISOString(), end: end.toISOString(), password: pw } });
+      setRows(r);
+      setAsking(false);
+    } catch (err) {
+      setError(err.status === 403 ? "That password isn't right." : err.message);
+    } finally {
+      setPw("");
+      setBusy(false);
+    }
+  }
+
+  if (rows) {
+    const by = Object.fromEntries(rows.map((r) => [r.method, r]));
+    return (
+      <section className="takings-wrap" aria-label="Today's takings">
+        <div className="cards takings">
+          {[["card", "💳 Card (till)"], ["cash", "💷 Cash (till)"], ["online", "🌐 Online"]].map(([k, label]) => (
+            <div key={k} className="card stat"><span className="muted">{label}</span><b>{money(by[k]?.total_pence || 0)}</b><span className="muted small">{by[k]?.orders || 0} sales today</span></div>
+          ))}
+        </div>
+        <p className="muted small takings-hide">Hiding again in {left}s · <button className="link-btn" onClick={() => setRows(null)}>Hide now</button></p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="card takings-locked">
+      <span className="lock" aria-hidden="true">🔒</span>
+      <div className="takings-text">
+        <b>Today's takings are hidden</b>
+        <span className="muted small">Card, cash and online totals need your password.</span>
+      </div>
+      {asking ? (
+        <form className="takings-form" onSubmit={show}>
+          <input type="password" autoFocus required autoComplete="current-password" placeholder="Your password" value={pw}
+            onChange={(e) => setPw(e.target.value)} aria-label="Your password" />
+          <button className="btn primary" disabled={busy}>{busy ? "Checking…" : "Show"}</button>
+          <button type="button" className="btn ghost" onClick={() => { setAsking(false); setError(""); setPw(""); }}>Cancel</button>
+          {error && <span className="error small">{error}</span>}
+        </form>
+      ) : <button className="btn ghost" onClick={() => setAsking(true)}>Show takings</button>}
+    </section>
   );
 }

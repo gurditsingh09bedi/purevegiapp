@@ -158,8 +158,11 @@ def test_till_sale_card_or_cash_goes_to_kitchen(client):
     assert c.post("/till/orders", headers=owner, json={**cash, "cash_given_pence": 1}).status_code == 400
     assert c.post("/till/orders", headers=owner, json={**cash, "cash_given_pence": 5000}).json()["customer_name"] == "Eat in"
     assert c.post("/till/orders", json=cash).status_code == 401  # staff only
-    report = c.get("/admin/reports/payments", headers=owner,
-                   params={"start": "2026-10-01T00:00:00Z", "end": "2026-10-03T00:00:00Z"}).json()
+    when = {"start": "2026-10-01T00:00:00Z", "end": "2026-10-03T00:00:00Z"}
+    # Takings are private: the owner's password is needed every time
+    assert c.post("/admin/reports/payments", headers=owner, json={**when, "password": "guess"}).status_code == 403
+    assert c.post("/admin/reports/payments", json={**when, "password": "owner-pass-123"}).status_code == 401
+    report = c.post("/admin/reports/payments", headers=owner, json={**when, "password": "owner-pass-123"}).json()
     assert {r["method"] for r in report} == {"card", "cash"}
 
 
@@ -670,7 +673,7 @@ def test_password_change_and_reset_log_out_old_logins(client, monkeypatch):
     _signup(c, "meera@outlook.com")
     old = login(c, "meera@outlook.com", "Green-Samosa-42")
     wrong = {"current_password": "wrong", "new_password": "Mango-Lassi-77"}
-    assert c.post("/auth/password", headers=old, json=wrong).status_code == 401
+    assert c.post("/auth/password", headers=old, json=wrong).status_code == 403
     r = c.post("/auth/password", headers=old, json={**wrong, "current_password": "Green-Samosa-42"})
     assert r.status_code == 200
     assert c.get("/auth/me", headers=old).status_code == 401  # every older login stops working

@@ -52,6 +52,12 @@ class ResetIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class ReportIn(BaseModel):
+    start: datetime
+    end: datetime
+    password: str = Field(max_length=200)
+
+
 class StaffPasswordIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 

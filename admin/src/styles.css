@@ -459,3 +459,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .till-item.has-photo b, .till-item.has-photo span { padding: 0 12px; }
 .who .btn.ghost { background: transparent; color: var(--cream); border-color: rgba(246, 241, 228, 0.4); }
 .who .btn.ghost:hover { background: rgba(246, 241, 228, 0.12); }
+
+/* Takings: hidden until the password is typed */
+.takings-locked { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.takings-locked .lock { font-size: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: #f3efe3; }
+.takings-text { display: flex; flex-direction: column; flex: 1; min-width: 200px; }
+.takings-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.takings-form input { width: 220px; }
+.takings-hide { margin: -6px 0 14px; text-align: right; }

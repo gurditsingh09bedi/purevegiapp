@@ -73,7 +73,7 @@ def change_password(body: PasswordChangeIn, request: Request, user: User = Depen
     hit(f"password-change:{user.id}", 10, 900)
     if not user.password_hash or not verify_password(body.current_password, user.password_hash):
         note("login_failed", f"{user.email} (change password) from {client_ip(request)}")
-        raise HTTPException(401, "your current password isn't right")
+        raise HTTPException(403, "your current password isn't right")
     if problem := password_problem(body.new_password, user.email or "", user.name):
         raise HTTPException(422, problem)
     user.password_hash = hash_password(body.new_password)
