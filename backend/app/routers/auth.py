@@ -95,7 +95,10 @@ def forgot_password(body: ForgotIn, request: Request, db: Session = Depends(get_
     if user is None or not user.is_active or not user.email:
         return None
     token = create_token(str(user.id), cfg.jwt_secret, 30, kind="reset", pw=password_stamp(user.password_hash))
-    site = cfg.site_url.rstrip("/") or "https://purevegi.store"
+    # The link opens the website the customer asked from (the test website while testing), else the live one.
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    ok_origin = origin.startswith("https://") and (origin in cfg.allowed_origins or not cfg.is_prod)
+    site = origin if ok_origin else (cfg.site_url.rstrip("/") or "https://purevegi.store")
     Sender(cfg).email(user.email, "Reset your password",
                       f"Hi {user.name}, tap the button to choose a new password. The link works once, for 30 minutes.\n"
                       "If you didn't ask for this, you can ignore this email: your password stays the same.",

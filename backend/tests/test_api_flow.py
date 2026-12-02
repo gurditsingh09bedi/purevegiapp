@@ -683,7 +683,9 @@ def test_password_change_and_reset_log_out_old_logins(client, monkeypatch):
     monkeypatch.setattr(notify.Sender, "email", lambda self, to, subject, text, link=None: sent.append(link) or True)
     assert c.post("/auth/forgot", json={"email": "nobody@outlook.com"}).status_code == 204  # same answer, no email
     assert sent == []
-    assert c.post("/auth/forgot", json={"email": "Meera@Outlook.com"}).status_code == 204
+    assert c.post("/auth/forgot", json={"email": "Meera@Outlook.com"},
+                  headers={"Origin": "https://test-5173.app.github.dev"}).status_code == 204
+    assert sent[0].startswith("https://test-5173.app.github.dev/reset?t=")  # back to the website they used
     token = sent[0].split("?t=")[1]
     assert c.post("/auth/reset", json={"token": token, "password": "password"}).status_code == 422
     assert c.post("/auth/reset", json={"token": token, "password": "Paneer-Tikka-55"}).status_code == 204
