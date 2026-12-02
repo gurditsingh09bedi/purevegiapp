@@ -9,3 +9,4 @@ node_modules/
 .next/
 backend/build/
 *.egg-info/
+_to_delete/
