@@ -207,6 +207,9 @@ class Order(TS, Base):
     # Table orders paid at the till: the guest shows this 4-digit code (or its QR) at the cashier.
     pay_code: Mapped[str | None] = mapped_column(String(8), index=True)
     promotion_id: Mapped[int | None] = mapped_column(ForeignKey("promotions.id"), index=True)  # the offer used
+    # Table "open tab": eat first, pay at the end. A guest's own order waits for the cashier to approve it
+    # before the kitchen sees it; orders the cashier adds for a table go straight through.
+    bill_later: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
     # Kitchen timing
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

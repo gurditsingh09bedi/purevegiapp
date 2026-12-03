@@ -58,6 +58,7 @@ export function TableCheckout() {
 
   if (placed?.how === "online") return <PayStep order={placed.order} />;
   if (placed?.how === "till") return <PayAtTill order={placed.order} number={table?.number} />;
+  if (placed?.how === "later") return <SentForApproval order={placed.order} table={table} />;
 
   if (!table) return <div className="page narrow"><p>Scan the QR code on your table to order.</p><Link to="/" className="btn">Go to the menu</Link></div>;
   if (!cart.length) return <div className="page narrow"><p className="muted">Nothing added yet.</p><Link to={`/t/${table.token}`} className="btn primary">Back to the menu</Link></div>;
@@ -69,7 +70,7 @@ export function TableCheckout() {
       const o = await api("/orders", {
         method: "POST",
         body: {
-          type: "dine_in", table_token: table.token, customer_name: name.trim(), notes: notes.trim(),
+          type: "dine_in", table_token: table.token, customer_name: name.trim(), notes: notes.trim(), pay_later: how === "later",
           push_token: native()?.pushToken || null,
           items: cart.map((l) => ({ menu_item_id: l.itemId, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         },
@@ -95,12 +96,14 @@ export function TableCheckout() {
         <label className="field"><span className="field-label">Your name (optional)</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field"><span className="field-label">Note for the kitchen (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Allergies, spice level…" /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <p className="pay-ask"><b>How would you like to pay?</b> Your order goes to the kitchen as soon as it's paid.</p>
-        <div className="bill-actions">
+        <p className="pay-ask"><b>How would you like to pay?</b></p>
+        <div className="bill-actions three">
           <button className="btn primary big" onClick={() => send("online")} disabled={busy}>{busy ? "One moment…" : "💳 Pay online now"}</button>
-          <button className="btn ghost big" onClick={() => send("till")} disabled={busy}>🧾 Pay at the cashier</button>
+          <button className="btn ghost big" onClick={() => send("till")} disabled={busy}>🧾 Pay at the cashier now</button>
+          <button className="btn ghost big" onClick={() => send("later")} disabled={busy}>🍽 Pay at the end of the meal</button>
         </div>
-        <p className="muted small center">At the cashier you can pay by card or cash: show them your 4-digit code.</p>
+        <p className="muted small center">Paying now: your food goes straight to the kitchen. Paying at the end: our staff confirm your order
+          first, you can keep adding more, and you pay for everything when you're done.</p>
       </section>
     </div>
   );
@@ -115,8 +118,18 @@ function TableBill({ token, number }) {
   const stripeRef = useRef(null);
   const t = encodeURIComponent(token);
 
-  const load = () => api(`/tables/qr/${t}/bill`, { quiet: true }).then(setBill).catch(() => setBill(null));
-  useEffect(() => { load(); const i = setInterval(load, 20000); return () => clearInterval(i); }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seen = useRef(null); // order ids already on the bill, to spot ones staff add from the till
+  const [added, setAdded] = useState(null);
+  const load = () => api(`/tables/qr/${t}/bill`, { quiet: true }).then((b) => {
+    const ids = new Set(b.orders.map((o) => o.id));
+    if (seen.current) {
+      const fresh = b.orders.filter((o) => !seen.current.has(o.id) && o.channel === "till");
+      if (fresh.length) setAdded(fresh.flatMap((o) => o.items.map((it) => `${it.quantity}× ${it.name}`)).join(", "));
+    }
+    seen.current = ids;
+    setBill(b);
+  }).catch(() => setBill(null));
+  useEffect(() => { load(); const i = setInterval(load, 10000); return () => clearInterval(i); }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (state.done) {
     return (
@@ -169,19 +182,35 @@ function TableBill({ token, number }) {
 
   return (
     <section className="panel table-bill">
+      {added && (
+        <div className="bill-added" role="status">
+          🧾 <span><b>Added to your bill by our staff:</b> {added}</span>
+          <button onClick={() => setAdded(null)} aria-label="OK">×</button>
+        </div>
+      )}
       <button className="bill-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span><b>Your bill</b> · table {number}</span>
         <span className="bill-total">{money(bill.due_pence)} <span aria-hidden="true">{open ? "▴" : "▾"}</span></span>
       </button>
       {open && (
         <ul className="sum-lines">
-          {bill.orders.flatMap((o) => o.items.map((it, i) => (
-            <li key={`${o.id}-${i}`}><span>{it.quantity}× {it.name}{it.options.length ? <small className="muted"> ({it.options.map((x) => x.name).join(", ")})</small> : null}</span><span>{money(it.unit_price_pence * it.quantity)}</span></li>
-          )))}
+          {bill.orders.flatMap((o) => o.items.map((it, i) => {
+            const waiting = o.bill_later && o.status === "pending_payment";
+            return (
+              <li key={`${o.id}-${i}`} className={waiting ? "bill-waiting" : ""}>
+                <span>{it.quantity}× {it.name}{it.options.length ? <small className="muted"> ({it.options.map((x) => x.name).join(", ")})</small> : null}
+                  {waiting && <small className="bill-tag">⏳ waiting for staff to confirm</small>}
+                  {!waiting && o.channel === "till" && <small className="bill-tag staff">added by staff</small>}
+                  {o.paid_at && <small className="bill-tag paid">paid</small>}</span>
+                <span>{money(it.unit_price_pence * it.quantity)}</span>
+              </li>
+            );
+          }))}
           {bill.deposit_pence > 0 && <li><span>Deposit paid</span><span>−{money(bill.deposit_pence)}</span></li>}
         </ul>
       )}
-      {bill.pay_at_till || state.till ? (
+      {bill.waiting_approval > 0 && <p className="notice">⏳ {bill.waiting_approval} order{bill.waiting_approval > 1 ? "s are" : " is"} waiting for our staff to confirm. It goes to the kitchen as soon as they do.</p>}
+      {bill.due_pence <= 0 ? null : bill.pay_at_till || state.till ? (
         <p className="notice">Please pay at the till, by card or cash. Our staff know table {number} is ready to pay.</p>
       ) : state.stripe ? (
         <>
@@ -228,6 +257,30 @@ function PayAtTill({ order, number }) {
         <div className="pay-code" aria-label={`Pay code ${code.split("").join(" ")}`}>{code}</div>
       </div>
       <p className="muted">{status === "pending_payment" ? "Waiting for payment… your order goes to the kitchen as soon as it's paid." : "Your order is on its way to the kitchen."}</p>
+    </div>
+  );
+}
+
+// "Pay at the end": the order waits for a member of staff to confirm it, then goes to the kitchen.
+function SentForApproval({ order, table }) {
+  const [status, setStatus] = useState(order.status);
+  useEffect(() => {
+    const t = setInterval(() => {
+      api(`/orders/${order.id}`, { headers: orderHeaders(order.id), quiet: true }).then((o) => setStatus(o.status)).catch(() => {});
+    }, 5000);
+    return () => clearInterval(t);
+  }, [order.id]);
+  const ok = status !== "pending_payment" && status !== "cancelled";
+  return (
+    <div className="page narrow pay-code-page">
+      <p className="eyebrow">Table {table?.number} · Order #{order.id}</p>
+      <h1>{status === "cancelled" ? "Order not accepted" : ok ? "Confirmed: it's in the kitchen! 🎉" : "Sent! Waiting for our staff"}</h1>
+      <p className="lede">
+        {status === "cancelled" ? "Please ask a member of staff." : ok ? "You can keep ordering. You'll pay for everything at the end of your meal."
+          : "A member of staff will confirm your order in a moment, then it goes straight to the kitchen. You pay at the end."}
+      </p>
+      {table && <Link to={`/t/${table.token}`} className="btn primary big">Back to the menu and my bill</Link>}
+      {ok && <p><Link to={`/order/${order.id}`}>Follow this order</Link></p>}
     </div>
   );
 }

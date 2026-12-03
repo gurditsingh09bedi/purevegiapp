@@ -244,6 +244,8 @@ class OrderCreate(BaseModel):
     push_token: str | None = Field(None, max_length=300)
     # collection: a pick-up time from /collection/times (needed when we're closed; empty = as soon as possible)
     collect_at: datetime | None = None
+    # table orders: "pay at the end" (open tab). The cashier approves it before it reaches the kitchen.
+    pay_later: bool = False
     customer_email: str | None = Field(None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
     @field_validator("customer_phone")
@@ -302,6 +304,7 @@ class OrderOut(ORM):
     service: str | None = None
     payment_method: str | None = None
     table_number: str | None = None
+    bill_later: bool | None = None  # table tab: paid at the end of the meal
     view_token: str | None = None  # only on the order-placed response: lets a guest track this order
     pay_code: str | None = None  # table orders: 4-digit code to pay at the till
 
@@ -406,6 +409,7 @@ class BillOut(BaseModel):
     paid: bool = False
     pay_at_till: bool = False
     payment_method: str | None = None
+    waiting_approval: int = 0  # the guest's pay-at-the-end orders the cashier hasn't approved yet
 
 
 class TableIn(BaseModel):
@@ -466,10 +470,13 @@ class TillOrderIn(BaseModel):
     items: list[OrderItemIn] = Field(min_length=1, max_length=100)
     # "delivery" = a phone order: the customer's name, phone and address are needed
     service: str = Field("takeaway", pattern="^(takeaway|eat_in|delivery|collection)$")
-    payment_method: str = Field(pattern="^(card|cash)$")
+    payment_method: str | None = Field(None, pattern="^(card|cash)$")  # empty only when it goes on a table's bill
     customer_name: str = Field("", max_length=120)
     customer_phone: str = Field("", max_length=32)
     address: Address | None = None
+    # Eat in at a table: the order joins that table's bill (with anything they order from the QR code)
+    table_id: int | None = None
+    pay_later: bool = False  # add to the table's bill, pay at the end of the meal
     notes: str = Field("", max_length=500)
     cash_given_pence: int | None = Field(None, ge=0)
     discount_pence: int = Field(0, ge=0)
@@ -494,3 +501,4 @@ class TableTabOut(BaseModel):
     due_pence: int
     pay_at_till: bool
     opened_at: datetime | None = None
+    waiting_approval: int = 0

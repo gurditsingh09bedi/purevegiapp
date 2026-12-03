@@ -242,7 +242,10 @@ def create_order(
     if data.type is OrderType.DINE_IN:
         order.table_session = _table_session(db, data.table_token, cfg)
         order.channel = "table"
-        order.pay_code = _new_pay_code(db)
+        if data.pay_later:
+            order.bill_later = True  # open tab: waits for the cashier to approve, paid at the end
+        else:
+            order.pay_code = _new_pay_code(db)
 
     who = (order.customer_phone, order.user_id, order.customer_email or (user.email if user else None))
     order.discount_pence, promo = _promotion_discount(db, data.promo_code, subtotal, order.delivery_fee_pence, now, who)
@@ -252,7 +255,33 @@ def create_order(
 
     db.add(order)
     db.flush()
-    _record(db, order, order.status, user, now)
+    _record(db, order, order.status, user, now, note="pay at the end: waiting for the cashier" if order.bill_later else "")
+    if order.bill_later:
+        outbox.add("kitchen", {"event": "approval_needed", "order_id": order.id,
+                               "table_number": order.table_session.table.number if order.table_session else None})
+    return order
+
+
+def open_table_session(db: Session, table_id: int) -> TableSession:
+    """The open tab for a table (made when the first order arrives, from the QR code or the till)."""
+    table = db.get(DiningTable, table_id)
+    if table is None or not table.is_active:
+        raise OrderError("that table doesn't exist", 404)
+    session = db.scalars(select(TableSession).where(TableSession.table_id == table.id, TableSession.closed_at.is_(None))).first()
+    if session is None:
+        session = TableSession(table_id=table.id)
+        db.add(session)
+        db.flush()
+    return session
+
+
+def approve_tab_order(db: Session, outbox: Outbox, order: Order, actor: User, settings: RestaurantSettings, now: datetime) -> Order:
+    """The cashier approves a table's pay-at-the-end order: it goes to the kitchen, still unpaid, on the table's bill."""
+    if not (order.bill_later and order.status is Status.PENDING_PAYMENT):
+        raise OrderError("this order isn't waiting for approval", 409)
+    move(db, outbox, order, Status.PLACED, actor, settings, now, note="approved by the cashier · pay at the end")
+    if settings.auto_accept:
+        accept(db, outbox, order, None, settings, now, actor)
     return order
 
 
@@ -359,6 +388,19 @@ def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: 
         notes=data.notes, items=lines, subtotal_pence=subtotal, discount_pence=discount,
         total_pence=subtotal - discount, paid_at=now, delivery_fee_pence=0, tip_pence=0, extra_minutes=0,
     )
+    if data.table_id is not None and phone_order:
+        raise OrderError("a delivery can't go on a table's bill")
+    if data.table_id is not None:
+        # Ordered at the counter for a table (or more added to a table that ordered by QR): it joins the table's bill.
+        order.type, order.service = OrderType.DINE_IN, "eat_in"
+        order.table_session = open_table_session(db, data.table_id)
+        order.customer_name = data.customer_name.strip() or f"Table {order.table_session.table.number}"
+    if data.pay_later:
+        if data.table_id is None:
+            raise OrderError("only table orders can be paid at the end")
+        order.paid_at, order.payment_method, order.bill_later = None, None, True
+    elif not data.payment_method:
+        raise OrderError("choose card or cash")
     if data.service == "collection" and not (data.customer_name.strip() and data.customer_phone.strip()):
         raise OrderError("a phone collection order needs the customer's name and phone number")
     if phone_order:
@@ -378,7 +420,8 @@ def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: 
         raise OrderError("the cash given is less than the total")
     db.add(order)
     db.flush()
-    _record(db, order, Status.PLACED, actor, now, note=f"till · {data.payment_method}")
+    _record(db, order, Status.PLACED, actor, now,
+            note="till · on the table's bill" if data.pay_later else f"till · {data.payment_method}")
     _broadcast(outbox, order, settings)
     if settings.auto_accept:
         accept(db, outbox, order, None, settings, now, actor)

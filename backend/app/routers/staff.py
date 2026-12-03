@@ -166,6 +166,50 @@ def till_order(body: TillOrderIn, db: Session = Depends(get_db), user: User = De
     return order_out(order, s)
 
 
+@router.get("/till/table-list")
+def till_table_list(db: Session = Depends(get_db), _: User = Depends(kitchen_staff)):
+    """Every table, for "eat in at table ..." on the till."""
+    from ..models import DiningTable
+
+    rows = db.scalars(select(DiningTable).where(DiningTable.is_active.is_(True)).order_by(DiningTable.id)).all()
+    return [{"id": t.id, "number": t.number, "seats": t.seats} for t in rows]
+
+
+@router.get("/till/approvals", response_model=list[OrderOut])
+def waiting_for_approval(db: Session = Depends(get_db), _: User = Depends(kitchen_staff),
+                         s: RestaurantSettings = Depends(settings)):
+    """Table orders to be paid at the end of the meal: the cashier checks each one before it goes to the kitchen."""
+    rows = db.scalars(select(Order).where(Order.status == Status.PENDING_PAYMENT, Order.bill_later.is_(True))
+                      .order_by(Order.id)).all()
+    return [order_out(o, s) for o in rows]
+
+
+@router.post("/till/orders/{order_id}/approve", response_model=OrderOut)
+def approve_table_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(kitchen_staff),
+                        s: RestaurantSettings = Depends(settings), outbox: Outbox = Depends(get_outbox), at=Depends(now)):
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(404, "order not found")
+    try:
+        svc.approve_tab_order(db, outbox, order, user, s, at)
+    except svc.OrderError as e:
+        raise HTTPException(e.status_code, str(e)) from None
+    db.commit()
+    return order_out(order, s)
+
+
+@router.post("/till/orders/{order_id}/decline", response_model=OrderOut)
+def decline_table_order(order_id: int, db: Session = Depends(get_db), user: User = Depends(kitchen_staff),
+                        s: RestaurantSettings = Depends(settings), outbox: Outbox = Depends(get_outbox), at=Depends(now)):
+    """Not a real order (e.g. a mistake or a prank from a table's QR code): it never reaches the kitchen."""
+    order = db.get(Order, order_id)
+    if order is None or not (order.bill_later and order.status is Status.PENDING_PAYMENT):
+        raise HTTPException(409, "this order isn't waiting for approval")
+    svc.move(db, outbox, order, Status.CANCELLED, user, s, at, note="declined by the cashier")
+    db.commit()
+    return order_out(order, s)
+
+
 @router.get("/till/customers")
 def find_delivery_customers(postcode: str = "", house: str = "", phone: str = "", db: Session = Depends(get_db),
                             _: User = Depends(kitchen_staff)):
@@ -253,12 +297,14 @@ def open_tables(db: Session = Depends(get_db), _: User = Depends(kitchen_staff))
         live = [o for o in ts.orders if o.status not in {Status.REJECTED, Status.CANCELLED}]
         if not live:
             continue
-        total = sum(o.total_pence for o in live)
-        unpaid = sum(o.total_pence for o in live if o.paid_at is None)
+        waiting = [o for o in live if o.bill_later and o.status is Status.PENDING_PAYMENT]
+        counted = [o for o in live if o not in waiting]
+        total = sum(o.total_pence for o in counted)
+        unpaid = sum(o.total_pence for o in counted if o.paid_at is None)
         deposit = ts.booking.deposit_pence if ts.booking and ts.booking.deposit_paid else 0
         out.append(TableTabOut(table_session_id=ts.id, table_number=ts.table.number, orders=len(live),
                                total_pence=total, due_pence=max(0, unpaid - deposit),
-                               pay_at_till=ts.pay_at_till_at is not None,
+                               pay_at_till=ts.pay_at_till_at is not None, waiting_approval=len(waiting),
                                opened_at=min(svc.aware(o.created_at) for o in live)))
     return sorted(out, key=lambda t: (not t.pay_at_till, t.opened_at or datetime.min.replace(tzinfo=UTC)))
 

@@ -558,3 +558,16 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .content:has(.till-one) { padding-top: 16px; padding-bottom: 12px; max-width: none; }
   .till-one { height: calc(100vh - 56px - 16px - 12px - 2px); }
 }
+
+/* Till: table tabs and approvals */
+.till-actions.three { grid-template-columns: repeat(3, 1fr); }
+.till-actions.three .btn { padding: 8px 6px; font-size: 13px; }
+.btn.pulse { animation: pulse-ring 1.4s ease-in-out infinite; }
+@keyframes pulse-ring { 50% { box-shadow: 0 0 0 5px rgba(217, 119, 6, 0.25); } }
+.table-pick { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+.table-pick select { flex: 1; }
+.tab-btn { grid-column: 1 / -1; background: #8a5a0e !important; border-color: #8a5a0e !important; }
+.approve-modal { width: min(620px, 100%); }
+.approve-row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.approve-row ul { margin: 6px 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .btn.pulse { animation: none; } }

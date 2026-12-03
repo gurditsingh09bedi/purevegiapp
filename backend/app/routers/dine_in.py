@@ -298,9 +298,16 @@ def table_paid(session_id: int, body: TablePaidIn | None = None, db: Session = D
     db.commit()
 
 
+def _waiting(o) -> bool:
+    """A guest's pay-at-the-end order the cashier hasn't approved yet: not cooked, not on the bill."""
+    return bool(o.bill_later) and o.status is Status.PENDING_PAYMENT
+
+
 def _close_paid(db: Session, outbox: Outbox, ts: TableSession, method: str, s: RestaurantSettings, at: datetime) -> None:
     for o in ts.orders:
-        if o.status is Status.PENDING_PAYMENT:  # paid now: it goes to the kitchen
+        if _waiting(o):  # never approved, so never cooked: it doesn't belong on the bill
+            svc.move(db, outbox, o, Status.CANCELLED, None, s, at, note="not approved before the table paid")
+        elif o.status is Status.PENDING_PAYMENT:  # paid now: it goes to the kitchen
             o.payment_method = method if method != "closed" else "card"
             svc.mark_paid(db, outbox, o, s, at)
         elif o.paid_at is None and o.status not in {Status.REJECTED, Status.CANCELLED}:
@@ -326,12 +333,14 @@ def _session_from_qr(db: Session, token: str, cfg: AppConfig) -> TableSession:
 
 def _bill(ts: TableSession, s: RestaurantSettings) -> BillOut:
     live = [o for o in ts.orders if o.status not in {Status.REJECTED, Status.CANCELLED}]
-    total = sum(o.total_pence for o in live)
-    unpaid = sum(o.total_pence for o in live if o.paid_at is None)  # orders are paid one by one now
+    counted = [o for o in live if not _waiting(o)]
+    total = sum(o.total_pence for o in counted)
+    unpaid = sum(o.total_pence for o in counted if o.paid_at is None)
     deposit = ts.booking.deposit_pence if ts.booking and ts.booking.deposit_paid else 0
     return BillOut(table_number=ts.table.number, orders=[order_out(o, s) for o in live], total_pence=total,
                    deposit_pence=deposit, due_pence=rules.amount_due_at_end(unpaid, deposit), table_session_id=ts.id,
-                   paid=ts.paid, pay_at_till=ts.pay_at_till_at is not None, payment_method=ts.payment_method)
+                   paid=ts.paid, pay_at_till=ts.pay_at_till_at is not None, payment_method=ts.payment_method,
+                   waiting_approval=sum(1 for o in live if _waiting(o)))
 
 
 @router.get("/tables/qr/{token}/bill", response_model=BillOut)

@@ -887,3 +887,56 @@ def test_phone_collection_order(client):
     r = c.post("/till/orders", headers=owner, json={**sale, "customer_name": "Meena", "customer_phone": "07700 900432"})
     assert r.status_code == 201, r.text
     assert r.json()["type"] == "collection" and r.json()["customer_phone"] == "+447700900432"
+
+
+def test_table_open_tab_pay_at_the_end(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    tables = c.get("/admin/tables", headers=owner).json()
+    t3 = tables[2]
+    qr = t3["qr_url"].split("/t/")[1]
+    item = plain_item(c)
+    # 1. The guest scans and chooses "pay at the end": the kitchen doesn't see it until the cashier approves
+    o = c.post("/orders", json={"type": "dine_in", "table_token": qr, "pay_later": True,
+                                "items": [{"menu_item_id": item, "quantity": 2}]}).json()
+    assert o["status"] == "pending_payment" and o["bill_later"] and not o.get("pay_code")
+    queue_ids = lambda: [t["order"]["id"] for t in c.get("/kitchen/queue", headers=owner).json()]  # noqa: E731
+    assert o["id"] not in queue_ids()
+    bill = c.get(f"/tables/qr/{qr}/bill").json()
+    assert bill["waiting_approval"] == 1 and bill["due_pence"] == 0
+    waiting = c.get("/till/approvals", headers=owner).json()
+    assert [w["id"] for w in waiting] == [o["id"]] and waiting[0]["table_number"] == t3["number"]
+    assert c.post(f"/till/orders/{o['id']}/approve").status_code == 401
+    assert c.post(f"/till/orders/{o['id']}/approve", headers=owner).json()["status"] in ("placed", "accepted")
+    assert o["id"] in queue_ids()
+    bill = c.get(f"/tables/qr/{qr}/bill").json()
+    assert bill["waiting_approval"] == 0 and bill["due_pence"] == o["total_pence"]
+
+    # 2. "Two more cokes, please": the cashier adds them from the till; the guest's phone bill shows them
+    more = c.post("/till/orders", headers=owner, json={"table_id": t3["id"], "pay_later": True,
+                                                         "items": [{"menu_item_id": item, "quantity": 1}]})
+    assert more.status_code == 201, more.text
+    assert more.json()["type"] == "dine_in" and more.json()["table_number"] == t3["number"] and not more.json()["paid_at"]
+    bill = c.get(f"/tables/qr/{qr}/bill").json()
+    assert len(bill["orders"]) == 2 and bill["due_pence"] == o["total_pence"] + more.json()["total_pence"]
+
+    # 3. Someone who ordered at the counter and sat at table 4 is on table 4's bill
+    assert [t["number"] for t in c.get("/till/table-list", headers=owner).json()][:4] == [t["number"] for t in tables[:4]]
+    t4 = tables[3]
+    one = [{"menu_item_id": item, "quantity": 1}]
+    c.post("/till/orders", headers=owner, json={"table_id": t4["id"], "pay_later": True, "items": one})
+    tabs = {t["table_number"]: t for t in c.get("/till/tables", headers=owner).json()}
+    assert tabs[t4["number"]]["due_pence"] > 0
+
+    # 4. A prank order is declined and never cooked; an unapproved one is dropped when the table pays
+    prank = c.post("/orders", json={"type": "dine_in", "table_token": qr, "pay_later": True,
+                                    "items": [{"menu_item_id": item, "quantity": 9}]}).json()
+    assert c.post(f"/till/orders/{prank['id']}/decline", headers=owner).json()["status"] == "cancelled"
+    late = c.post("/orders", json={"type": "dine_in", "table_token": qr, "pay_later": True,
+                                   "items": [{"menu_item_id": item, "quantity": 1}]}).json()
+    sid = bill["table_session_id"]
+    assert c.post(f"/tables/sessions/{sid}/paid", headers=owner, json={"payment_method": "card"}).status_code == 204
+    track = c.get(f"/orders/{late['id']}", headers={"X-Order-Token": late["view_token"]}).json()
+    assert track["status"] == "cancelled"
+    assert c.post("/till/orders", headers=owner, json={"pay_later": True, "items": one}).status_code == 400

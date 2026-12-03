@@ -21,6 +21,9 @@ export default function Till() {
   const [paying, setPaying] = useState(null); // "card" | "cash"
   const tables = useLoad(() => api("/till/tables"));
   const waiting = useLoad(() => api("/till/waiting"));
+  const approvals = useLoad(() => api("/till/approvals"));
+  const tableList = useLoad(() => api("/till/table-list"));
+  const [tableId, setTableId] = useState(""); // eat in at this table: the order joins the table's bill
   const [noteFor, setNoteFor] = useState(null);
   const [receipt, setReceipt] = useState(null); // the sale just completed: print or email a receipt // basket line whose note is being written
   const [code, setCode] = useState("");
@@ -28,8 +31,8 @@ export default function Till() {
   const [codePaying, setCodePaying] = useState(null); // "card" | "cash"
 
   useEffect(() => {
-    const t = setInterval(() => { tables.reload(); waiting.reload(); }, 10000);
-    const stop = kitchenSocket(() => { tables.reload(); waiting.reload(); });
+    const t = setInterval(() => { tables.reload(); waiting.reload(); approvals.reload(); }, 10000);
+    const stop = kitchenSocket(() => { tables.reload(); waiting.reload(); approvals.reload(); });
     return () => { clearInterval(t); stop(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -71,12 +74,19 @@ export default function Till() {
     else add(item);
   }
 
+  async function approve(o, yes) {
+    const ok = await attempt(() => api(`/till/orders/${o.id}/${yes ? "approve" : "decline"}`, { method: "POST" }),
+      yes ? `Table ${o.table_number}: order #${o.id} sent to the kitchen (pay at the end)` : `Order #${o.id} declined`);
+    if (ok) { approvals.reload(); tables.reload(); }
+  }
+
   async function complete(method, cashGiven) {
     const sale = await attempt(() => api("/till/orders", {
       method: "POST",
       body: {
         items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
-        service, payment_method: method, customer_name: name.trim(), notes: note.trim(),
+        service, payment_method: method === "tab" ? null : method, customer_name: name.trim(), notes: note.trim(),
+        ...(atTable ? { table_id: Number(tableId), pay_later: method === "tab" } : {}),
         cash_given_pence: method === "cash" ? cashGiven : null,
         ...(service === "collection" ? { customer_phone: drop.phone.trim() } : {}),
         ...(isDelivery ? {
@@ -86,8 +96,14 @@ export default function Till() {
       },
     }));
     if (!sale) return;
-    toast(`Sale #${sale.id} complete (${method}) and sent to the kitchen`);
-    setReceipt(sale);
+    if (method === "tab") {
+      toast(`Added to table ${sale.table_number}'s bill and sent to the kitchen`);
+      tables.reload();
+    } else {
+      toast(`Sale #${sale.id} complete (${method}) and sent to the kitchen`);
+      setReceipt(sale);
+    }
+    setTableId("");
     setLines([]); setName(""); setNote(""); setPaying(null); setDrop(null);
   }
 
@@ -119,6 +135,8 @@ export default function Till() {
   const why = !lines.length ? "Tap dishes to add them"
     : !customerReady ? (isDelivery && drop?.line1 && drop?.fee === undefined ? "Check the delivery postcode (Customer details)" : "Add the customer's details")
     : "";
+  const atTable = service === "eat_in" && !!tableId;
+  const approvalCount = (approvals.data || []).length;
   const waitingCount = (waiting.data || []).length;
   const tablesCount = (tables.data || []).length;
   const asked = (tables.data || []).some((t) => t.pay_at_till);
@@ -144,8 +162,9 @@ export default function Till() {
       </section>
 
       <aside className="till-side card">
-        <div className="till-actions">
-          <button className="btn ghost" onClick={() => setPanel("code")}>🔢 Table pay code{waitingCount > 0 && <span className="t-badge">{waitingCount}</span>}</button>
+        <div className="till-actions three">
+          <button className={`btn ghost ${approvalCount ? "ring pulse" : ""}`} onClick={() => setPanel("approve")}>✋ Approve{approvalCount > 0 && <span className="t-badge hot">{approvalCount}</span>}</button>
+          <button className="btn ghost" onClick={() => setPanel("code")}>🔢 Pay code{waitingCount > 0 && <span className="t-badge">{waitingCount}</span>}</button>
           <button className={`btn ghost ${asked ? "ring" : ""}`} onClick={() => setPanel("tables")}>🍽 Tables{tablesCount > 0 && <span className={`t-badge ${asked ? "hot" : ""}`}>{tablesCount}</span>}</button>
         </div>
         <div className="seg seg4" role="radiogroup" aria-label="Order type">
@@ -154,6 +173,15 @@ export default function Till() {
               onClick={() => { setService(k); if ((k === "delivery" || k === "collection") && !(drop?.phone)) setPanel("customer"); }}>{label}</button>
           ))}
         </div>
+        {service === "eat_in" && (
+          <label className="table-pick">
+            <span>Table</span>
+            <select value={tableId} onChange={(e) => setTableId(e.target.value)} aria-label="Which table">
+              <option value="">No table (pay now)</option>
+              {(tableList.data || []).map((t) => <option key={t.id} value={t.id}>Table {t.number}</option>)}
+            </select>
+          </label>
+        )}
         {phoneOrder && (
           <button className={`cust-summary ${customerReady ? "ok" : ""}`} onClick={() => setPanel("customer")}>
             {name.trim() && drop?.phone ? (
@@ -197,6 +225,9 @@ export default function Till() {
           </div>
           {isDelivery && drop?.fee !== undefined && <div className="till-sub"><span>Delivery ({drop.miles} miles)</span><span>{drop.fee ? money(drop.fee) : "Free"}</span></div>}
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>
+          {atTable && (
+            <button className="btn primary big tab-btn" disabled={!lines.length} onClick={() => complete("tab", null)}>🍽 Add to table {tableList.data?.find((t) => String(t.id) === String(tableId))?.number} bill · pay at the end</button>
+          )}
           <div className="till-pay">
             <button className="btn primary big" disabled={!!why} onClick={() => setPaying("card")}>💳 Card{phoneOrder ? " (phone)" : ""}</button>
             {phoneOrder ? (
@@ -222,6 +253,30 @@ export default function Till() {
             <div className="modal-actions">
               <button className="btn primary" onClick={() => setPanel(null)}>{customerReady ? "Done" : "Close"}</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {panel === "approve" && (
+        <div className="modal-back" onClick={() => setPanel(null)}>
+          <div className="modal approve-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>✋ Table orders to approve</h2>
+            <p className="muted small">These guests chose to pay at the end of their meal. Check each order is real, then send it to the kitchen.
+              It's added to the table's bill.</p>
+            {approvalCount === 0 ? <p className="muted">Nothing waiting.</p> : approvals.data.map((o) => (
+              <div key={o.id} className="approve-row">
+                <div>
+                  <b>Table {o.table_number}</b> · #{o.id}{o.customer_name ? ` · ${o.customer_name}` : ""} · {money(o.total_pence)}
+                  <ul>{o.items.map((it, i) => <li key={i}>{it.quantity}× {it.name}{it.options.length ? ` (${it.options.map((x) => x.name).join(", ")})` : ""}{it.notes ? ` · “${it.notes}”` : ""}</li>)}</ul>
+                  {o.notes && <p className="muted small">Note: {o.notes}</p>}
+                </div>
+                <div className="b-actions">
+                  <button className="btn primary" onClick={() => approve(o, true)}>✅ Approve · to kitchen</button>
+                  <button className="btn ghost small danger-text" onClick={() => approve(o, false)}>Decline</button>
+                </div>
+              </div>
+            ))}
+            <div className="modal-actions"><button className="btn ghost" onClick={() => setPanel(null)}>Close</button></div>
           </div>
         </div>
       )}
@@ -264,9 +319,14 @@ export default function Till() {
                 <div>
                   <b>Table {t.table_number}</b> · {money(t.due_pence)}
                   {t.pay_at_till && <div className="asked-tag">🔔 Wants to pay at the till</div>}
+                  {t.waiting_approval > 0 && <div className="asked-tag">✋ {t.waiting_approval} order{t.waiting_approval > 1 ? "s" : ""} to approve</div>}
                   {t.due_pence === 0 && <div className="muted small">All paid · eating</div>}
                 </div>
                 <div className="b-actions">
+                  <button className="btn ghost small" onClick={() => {
+                    const found = (tableList.data || []).find((x) => x.number === t.table_number);
+                    setService("eat_in"); if (found) setTableId(String(found.id)); setPanel(null);
+                  }}>➕ Add items</button>
                   {t.due_pence > 0 ? (
                     <>
                       <button className="btn ghost small" onClick={() => tablePaid(t, "card")}>Card paid</button>
