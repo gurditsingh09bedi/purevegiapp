@@ -10,6 +10,8 @@ export default function Orders() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(null);
   const [receipt, setReceipt] = useState(null);
+  const [unlocked, setUnlocked] = useState(false); // amounts show only while the takings are unlocked
+  const hidden = <span className="muted" title="Unlock with your password above">£ ••••</span>;
   const state = useLoad(() => api("/admin/orders", { query: { status: status || undefined, limit: 200 } }), [status]);
 
   return (
@@ -20,12 +22,12 @@ export default function Orders() {
         </select>
         <button className="btn ghost" onClick={state.reload}>Refresh</button>
       </PageHead>
-      <Takings />
+      <Takings onUnlock={setUnlocked} />
       <Loading state={state}>
         {(orders) =>
           orders.length === 0 ? <p className="muted">No orders yet.</p> : (
             <table className="table card">
-              <thead><tr><th>#</th><th>Placed</th><th>Type</th><th>Customer</th><th>When</th><th>Status</th><th>Paid</th><th className="num">Total</th></tr></thead>
+              <thead><tr><th>#</th><th>Placed</th><th>Type</th><th>Customer</th><th>When</th><th>Status</th><th>Paid</th><th className="num">Total{unlocked ? "" : " 🔒"}</th></tr></thead>
               <tbody>
                 {orders.map((o) => (
                   <Fragment key={o.id}>
@@ -37,7 +39,7 @@ export default function Orders() {
                       <td>{o.slot_start ? `${clock(o.slot_start)}–${clock(o.slot_end)}` : clock(o.arrive_by || o.ready_at)}</td>
                       <td><span className={`badge s-${o.status}`}>{STATUS_LABEL[o.status]}</span></td>
                       <td>{o.paid_at ? (o.payment_method || "online") : "—"}</td>
-                      <td className="num">{money(o.total_pence)}</td>
+                      <td className="num">{unlocked ? money(o.total_pence) : hidden}</td>
                     </tr>
                     {open === o.id && (
                       <tr className="detail">
@@ -45,12 +47,14 @@ export default function Orders() {
                           <div className="grid2">
                             <div>
                               <h3>Items</h3>
-                              <ul>{o.items.map((it, i) => <li key={i}>{it.quantity}× {it.name} — {money(it.unit_price_pence * it.quantity)}</li>)}</ul>
-                              <p className="muted">
-                                Subtotal {money(o.subtotal_pence)} · Delivery {money(o.delivery_fee_pence)} · Discount −{money(o.discount_pence)} · Tip {money(o.tip_pence)}
-                              </p>
+                              <ul>{o.items.map((it, i) => <li key={i}>{it.quantity}× {it.name}{unlocked ? ` — ${money(it.unit_price_pence * it.quantity)}` : ""}</li>)}</ul>
+                              {unlocked && (
+                                <p className="muted">
+                                  Subtotal {money(o.subtotal_pence)} · Delivery {money(o.delivery_fee_pence)} · Discount −{money(o.discount_pence)} · Tip {money(o.tip_pence)}
+                                </p>
+                              )}
                               {o.address && <p>Deliver to: {o.address.line1}, {o.address.postcode}{o.address.notes ? ` (${o.address.notes})` : ""}</p>}
-                              {o.paid_at && <button className="btn ghost small" onClick={() => setReceipt(o)}>🧾 Receipt (print or email)</button>}
+                              {o.paid_at && unlocked && <button className="btn ghost small" onClick={() => setReceipt(o)}>🧾 Receipt (print or email)</button>}
                             </div>
                             <div>
                               <h3>Timeline</h3>
@@ -77,8 +81,9 @@ export default function Orders() {
 const SHOW_FOR = 180;
 const todayLocal = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 
-function Takings() {
+function Takings({ onUnlock }) {
   const [rep, setRep] = useState(null);
+  useEffect(() => { onUnlock(!!rep); }, [rep, onUnlock]);
   const [asking, setAsking] = useState(false);
   const [pw, setPw] = useState("");
   const [day, setDay] = useState(todayLocal());
