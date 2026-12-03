@@ -112,3 +112,18 @@ function liveSocket(path, onEvent) {
     if (ws) ws.close();
   };
 }
+
+// UK postcode -> map position (postcodes.io, free and open). Only the postcode is sent.
+export async function lookupPostcode(postcode) {
+  const pc = (postcode || "").trim().replace(/\s+/g, "");
+  if (!pc) throw new ApiError(400, "Please type the postcode");
+  let res;
+  try {
+    res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(pc)}`);
+  } catch {
+    throw new ApiError(0, "Couldn't check that postcode. Try again in a moment.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.status !== 200) throw new ApiError(400, "We couldn't find that postcode");
+  return { postcode: data.result.postcode, lat: data.result.latitude, lng: data.result.longitude };
+}

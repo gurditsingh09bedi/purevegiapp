@@ -464,9 +464,12 @@ class TillOrderIn(BaseModel):
     """A sale at the front counter: staff take card (on their own card machine) or cash, then complete it."""
 
     items: list[OrderItemIn] = Field(min_length=1, max_length=100)
-    service: str = Field("takeaway", pattern="^(takeaway|eat_in)$")
+    # "delivery" = a phone order: the customer's name, phone and address are needed
+    service: str = Field("takeaway", pattern="^(takeaway|eat_in|delivery)$")
     payment_method: str = Field(pattern="^(card|cash)$")
     customer_name: str = Field("", max_length=120)
+    customer_phone: str = Field("", max_length=32)
+    address: Address | None = None
     notes: str = Field("", max_length=500)
     cash_given_pence: int | None = Field(None, ge=0)
     discount_pence: int = Field(0, ge=0)

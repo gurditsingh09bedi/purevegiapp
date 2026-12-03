@@ -345,16 +345,33 @@ def set_busy_time(db: Session, outbox: Outbox, settings: RestaurantSettings, ext
 def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: RestaurantSettings, now: datetime) -> Order:
     """A sale at the counter. Staff have already taken the money (card machine or cash), so the order is
     paid and goes straight to the kitchen."""
+    from ..domain.identity import uk_phone_or_raw
+
     lines = [_price_item(db, line) for line in data.items]
     subtotal = sum(li.unit_price_pence * li.quantity for li in lines)
     discount = min(data.discount_pence, subtotal)
+    phone_order = data.service == "delivery"
     order = Order(
-        type=OrderType.COLLECTION, status=Status.PLACED, channel="till", service=data.service,
-        payment_method=data.payment_method, customer_name=data.customer_name.strip() or
-        ("Eat in" if data.service == "eat_in" else "Takeaway"),
+        type=OrderType.DELIVERY if phone_order else OrderType.COLLECTION, status=Status.PLACED, channel="till",
+        service=data.service, payment_method=data.payment_method,
+        customer_name=data.customer_name.strip() or ("Eat in" if data.service == "eat_in" else "Takeaway"),
+        customer_phone=uk_phone_or_raw(data.customer_phone) if data.customer_phone else "",
         notes=data.notes, items=lines, subtotal_pence=subtotal, discount_pence=discount,
         total_pence=subtotal - discount, paid_at=now, delivery_fee_pence=0, tip_pence=0, extra_minutes=0,
     )
+    if phone_order:
+        # A delivery taken over the phone: card on the card machine, or cash the driver collects.
+        if not (data.customer_name.strip() and data.customer_phone.strip() and data.address):
+            raise OrderError("a phone delivery needs the customer's name, phone number and address")
+        try:
+            q = delivery.quote(data.address.lat, data.address.lng, settings)
+        except delivery.OutsideDeliveryArea as e:
+            raise OrderError(str(e)) from None
+        order.address = data.address.model_dump()
+        order.distance_miles = q.distance_miles
+        order.delivery_fee_pence = q.fee_pence
+        order.total_pence += q.fee_pence
+        order.promised_minutes = quoted_delivery_minutes(settings)
     if data.payment_method == "cash" and data.cash_given_pence is not None and data.cash_given_pence < order.total_pence:
         raise OrderError("the cash given is less than the total")
     db.add(order)

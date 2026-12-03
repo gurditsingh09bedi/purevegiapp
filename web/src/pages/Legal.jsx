@@ -97,6 +97,8 @@ export function Privacy() {
       <h2>Why we use it, and our legal basis</h2>
       <ul>
         <li><b>To take, prepare, deliver and update you about your order</b>: this is needed to carry out our contract with you.</li>
+        <li><b>To save your delivery details</b> so that when you phone us, we can find your address by your postcode or number and take
+          your order quickly: our legitimate interests. Ask us any time and we'll remove them.</li>
         <li><b>To keep sales and payment records</b>: we have a legal obligation to keep accounting and tax records.</li>
         <li><b>To keep the website safe, prevent fraud and misuse of offers</b> (for example one account per phone number): our legitimate interests.</li>
         <li><b>To ask for a review after your order</b>: our legitimate interests. You can ignore it.</li>

@@ -166,6 +166,49 @@ def till_order(body: TillOrderIn, db: Session = Depends(get_db), user: User = De
     return order_out(order, s)
 
 
+@router.get("/till/customers")
+def find_delivery_customers(postcode: str = "", house: str = "", phone: str = "", db: Session = Depends(get_db),
+                            _: User = Depends(kitchen_staff)):
+    """Phone orders: customers who had a delivery before, found by postcode (and house number) or phone number.
+    One row per address, newest first, with their usual dishes, so the till can fill in the details in one tap."""
+    from ..domain.identity import uk_phone_or_raw
+
+    pc = "".join(postcode.split()).upper()
+    want_phone = uk_phone_or_raw(phone) if phone.strip() else ""
+    if len(pc) < 3 and not want_phone:
+        raise HTTPException(422, "type at least the first part of the postcode, or a phone number")
+    house_l = house.strip().lower()
+    q = select(Order).where(Order.type == OrderType.DELIVERY, Order.address.is_not(None)).order_by(Order.id.desc()).limit(5000)
+    found: dict[tuple[str, str], dict] = {}
+    for o in db.scalars(q):
+        a = o.address or {}
+        line1 = (a.get("line1") or "").strip()
+        key_pc = "".join((a.get("postcode") or "").split()).upper()
+        if not line1 or line1 == "(deleted)" or o.customer_name == "Deleted customer":
+            continue
+        if want_phone:
+            if o.customer_phone != want_phone:
+                continue
+        elif not key_pc.startswith(pc):
+            continue
+        if house_l and not line1.lower().startswith(house_l) and f" {house_l}" not in f" {line1.lower()}":
+            continue
+        k = (key_pc, line1.lower())
+        row = found.get(k)
+        if row is None:
+            found[k] = row = {"name": o.customer_name, "phone": o.customer_phone, "address": a, "orders": 0,
+                              "last_order": o.created_at, "dishes": {}}
+        row["orders"] += 1
+        for it in o.items:
+            row["dishes"][it.name] = row["dishes"].get(it.name, 0) + it.quantity
+    blocked = {u.phone for u in db.scalars(select(User).where(User.is_active.is_(False), User.phone.is_not(None)))}
+    out = []
+    for row in list(found.values())[:30]:
+        top = sorted(row.pop("dishes").items(), key=lambda kv: -kv[1])[:3]
+        out.append({**row, "usual": [name for name, _ in top], "blocked": row["phone"] in blocked})
+    return out
+
+
 @router.get("/till/waiting", response_model=list[OrderOut])
 def waiting_to_pay(db: Session = Depends(get_db), _: User = Depends(kitchen_staff), s: RestaurantSettings = Depends(settings),
                    at=Depends(now)):

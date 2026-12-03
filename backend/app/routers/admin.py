@@ -443,7 +443,7 @@ def _takings_password(actor: User, password: str, request: Request) -> None:
 
 
 _CHANNEL = {"delivery": "Online delivery", "collection": "Online collection", "dine_in": "Table (QR)",
-            "takeaway": "Till takeaway", "eat_in": "Till eat in"}
+            "takeaway": "Till takeaway", "eat_in": "Till eat in", "phone_delivery": "Phone delivery"}
 
 
 @router.post("/reports/day")
@@ -473,6 +473,7 @@ def end_of_day(body: DayReportIn, request: Request, db: Session = Depends(get_db
     channel_pence = Counter()
     for o in good:
         key = o.service if o.channel == "till" and o.service else (o.type.value if hasattr(o.type, "value") else str(o.type))
+        key = "phone_delivery" if o.channel == "till" and key == "delivery" else key
         channels[_CHANNEL.get(key, key)] += 1
         channel_pence[_CHANNEL.get(key, key)] += o.total_pence
     dishes = Counter()

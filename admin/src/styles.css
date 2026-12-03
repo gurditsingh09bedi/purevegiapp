@@ -505,3 +505,20 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
   .report-print { position: absolute; inset: 0; box-shadow: none; border: 0; }
   .report-print .b-actions { display: none; }
 }
+
+/* Till: phone delivery */
+.phone-drop { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: #f6f2e6; }
+.pd-find { display: flex; gap: 6px; }
+.pd-find input { flex: 1; min-width: 0; }
+.pd-find .pd-house { flex: 0 0 90px; }
+.pd-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
+.pd-results button { width: 100%; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 10px; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.pd-results button:hover { border-color: var(--green-2); }
+.pd-results button.blocked { border-color: #f1b0a8; background: #fff3f1; }
+.pd-results span { font-size: 14px; }
+.pd-results small { color: var(--muted); }
+.pd-fields { display: flex; flex-direction: column; gap: 6px; }
+.pd-row { display: flex; gap: 6px; }
+.pd-row input { flex: 1; min-width: 0; }
+.till-sub { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+.till-basket .seg { grid-template-columns: repeat(3, 1fr); display: grid; }

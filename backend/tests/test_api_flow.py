@@ -846,3 +846,33 @@ def test_end_of_day_report_and_receipts(client, monkeypatch):
     assert c.post(f"/orders/{card['id']}/receipt", headers=owner, json={"email": "guest@outlook.com"}).status_code == 204
     to, text = sent[0]
     assert to == "guest@outlook.com" and f"Order #{card['id']}" in text and "TOTAL" in text and "Paid by card" in text
+
+
+def test_phone_delivery_order_finds_customer_by_postcode(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    item = plain_item(c)
+    # Raj ordered online before
+    o = c.post("/orders", json={"type": "delivery", "customer_name": "Raj", "customer_phone": "07700 900321",
+                                "items": [{"menu_item_id": item, "quantity": 2}],
+                                "address": {**ADDRESS, "line1": "12 Rookery Rd"}}).json()
+    c.post(f"/orders/{o['id']}/test-pay", headers={"X-Order-Token": o["view_token"]})
+    # He rings up: the till finds him by postcode and house number, or by his number
+    assert c.get("/till/customers", params={"postcode": "B21 9AA"}).status_code == 401
+    rows = c.get("/till/customers", headers=owner, params={"postcode": "b219aa", "house": "12"}).json()
+    assert len(rows) == 1 and rows[0]["name"] == "Raj" and rows[0]["phone"] == "+447700900321"
+    assert rows[0]["address"]["line1"] == "12 Rookery Rd" and rows[0]["orders"] == 1 and rows[0]["usual"]
+    assert c.get("/till/customers", headers=owner, params={"postcode": "B21 9AA", "house": "14"}).json() == []
+    assert len(c.get("/till/customers", headers=owner, params={"phone": "07700900321"}).json()) == 1
+    # The phone order goes to the kitchen and then to the drivers like any delivery, with the delivery fee
+    sale = {"service": "delivery", "payment_method": "cash", "customer_name": "Raj", "customer_phone": "07700900321",
+            "address": rows[0]["address"], "items": [{"menu_item_id": item, "quantity": 1}]}
+    r = c.post("/till/orders", headers=owner, json=sale)
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert d["type"] == "delivery" and d["channel"] == "till" and d["paid_at"]
+    assert d["total_pence"] == d["subtotal_pence"] + d["delivery_fee_pence"]
+    assert c.post("/till/orders", headers=owner, json={**sale, "address": None}).status_code == 400
+    far = {**rows[0]["address"], "lat": 51.5, "lng": -0.12}  # London
+    assert c.post("/till/orders", headers=owner, json={**sale, "address": far}).status_code == 400

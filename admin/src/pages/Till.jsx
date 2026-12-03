@@ -2,7 +2,7 @@
 // then complete the sale. It goes straight to the kitchen screen, already paid.
 // Tables that are ready to pay (from their phone: "Pay at the till") are listed too.
 import { useEffect, useMemo, useState } from "react";
-import { api, kitchenSocket, photoUrl } from "../api.js";
+import { api, kitchenSocket, lookupPostcode, photoUrl } from "../api.js";
 import { money } from "../format.js";
 import { ReceiptModal } from "../receipt.jsx";
 import { attempt, toast, useLoad } from "../ui.jsx";
@@ -14,6 +14,7 @@ export default function Till() {
   const [lines, setLines] = useState([]); // {key, item, options, quantity}
   const [service, setService] = useState("takeaway");
   const [name, setName] = useState("");
+  const [drop, setDrop] = useState(null); // phone delivery: {phone, line1, line2, postcode, notes, lat, lng, fee, miles}
   const [note, setNote] = useState("");
   const [picking, setPicking] = useState(null); // item being customised
   const [paying, setPaying] = useState(null); // "card" | "cash"
@@ -33,7 +34,10 @@ export default function Till() {
 
   const cats = menu.data || [];
   const current = cats.find((c) => c.id === cat) || cats[0];
-  const total = lines.reduce((s, l) => s + l.unit * l.quantity, 0);
+  const food = lines.reduce((s, l) => s + l.unit * l.quantity, 0);
+  const isDelivery = service === "delivery";
+  const deliveryReady = !isDelivery || (drop && drop.fee !== undefined && name.trim() && drop.phone?.trim() && drop.line1?.trim());
+  const total = food + (isDelivery && drop?.fee ? drop.fee : 0);
 
   function add(item, options = [], notes = "") {
     const optionIds = options.map((o) => o.id).sort((a, b) => a - b);
@@ -73,12 +77,16 @@ export default function Till() {
         items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         service, payment_method: method, customer_name: name.trim(), notes: note.trim(),
         cash_given_pence: method === "cash" ? cashGiven : null,
+        ...(isDelivery ? {
+          customer_phone: drop.phone.trim(),
+          address: { line1: drop.line1.trim(), line2: (drop.line2 || "").trim(), postcode: drop.postcode, lat: drop.lat, lng: drop.lng, notes: (drop.notes || "").trim() },
+        } : {}),
       },
     }));
     if (!sale) return;
     toast(`Sale #${sale.id} complete (${method}) and sent to the kitchen`);
     setReceipt(sale);
-    setLines([]); setName(""); setNote(""); setPaying(null);
+    setLines([]); setName(""); setNote(""); setPaying(null); setDrop(null);
   }
 
   // A guest shows their 4-digit code (a QR scanner types it in and presses Enter).
@@ -126,7 +134,7 @@ export default function Till() {
       <aside className="till-side">
         <div className="card till-basket">
           <div className="seg" role="radiogroup" aria-label="Takeaway or eat in">
-            {[["takeaway", "Takeaway"], ["eat_in", "Eat in"]].map(([k, label]) => (
+            {[["takeaway", "Takeaway"], ["eat_in", "Eat in"], ["delivery", "📞 Delivery"]].map(([k, label]) => (
               <button key={k} role="radio" aria-checked={service === k} className={service === k ? "on" : ""} onClick={() => setService(k)}>{label}</button>
             ))}
           </div>
@@ -153,12 +161,17 @@ export default function Till() {
               ))}
             </ul>
           )}
-          <input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />
+          {isDelivery && <PhoneDelivery drop={drop} setDrop={setDrop} name={name} setName={setName} />}
+          <input placeholder={isDelivery ? "Customer name" : "Name (optional)"} value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />
           <input placeholder="Note for the whole order (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the whole order" />
+          {isDelivery && drop?.fee !== undefined && <div className="till-sub"><span>Delivery ({drop.miles} miles)</span><span>{drop.fee ? money(drop.fee) : "Free"}</span></div>}
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>
+          {isDelivery && !deliveryReady && lines.length > 0 && <p className="muted small">Find the customer or type their name, phone and address, then check the postcode.</p>}
           <div className="till-pay">
-            <button className="btn primary big" disabled={!lines.length} onClick={() => setPaying("card")}>💳 Card</button>
-            <button className="btn primary big" disabled={!lines.length} onClick={() => setPaying("cash")}>💷 Cash</button>
+            <button className="btn primary big" disabled={!lines.length || !deliveryReady} onClick={() => setPaying("card")}>💳 Card{isDelivery ? " (phone)" : ""}</button>
+            {isDelivery ? (
+              <button className="btn primary big" disabled={!lines.length || !deliveryReady} onClick={() => complete("cash", null)}>💷 Cash on delivery</button>
+            ) : <button className="btn primary big" disabled={!lines.length} onClick={() => setPaying("cash")}>💷 Cash</button>}
           </div>
           {lines.length > 0 && <button className="btn ghost small" onClick={() => setLines([])}>Clear</button>}
         </div>
@@ -401,6 +414,84 @@ function PayModal({ method, total, onClose, onDone }) {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Phone delivery: type the caller's postcode (and house number) to bring up everyone who ordered from there
+// before; tap one to fill in their details. New callers: type the address and check the postcode.
+function PhoneDelivery({ drop, setDrop, name, setName }) {
+  const d = drop || {};
+  const [pc, setPc] = useState("");
+  const [house, setHouse] = useState("");
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setDrop({ ...d, [k]: e.target.value, ...(k === "postcode" ? { fee: undefined } : {}) });
+
+  async function find(e) {
+    e?.preventDefault();
+    if (pc.trim().length < 3) return;
+    setBusy(true);
+    const r = await attempt(() => api("/till/customers", { query: { postcode: pc, house } }));
+    setBusy(false);
+    if (r && r !== true) setRows(r);
+    if (r && r !== true && r.length === 0) setDrop({ ...d, postcode: pc.toUpperCase(), line1: house ? `${house} ` : d.line1 || "", fee: undefined });
+  }
+
+  async function check(next) {
+    const x = next || d;
+    const where = await attempt(() => lookupPostcode(x.postcode || ""));
+    if (!where || where === true) return;
+    const q = await attempt(() => api("/delivery/quote", { method: "POST", body: { lat: where.lat, lng: where.lng } }));
+    if (!q || q === true) { setDrop({ ...x, ...where, fee: undefined }); return; }
+    setDrop({ ...x, ...where, fee: q.fee_pence, miles: q.distance_miles });
+  }
+
+  function pick(c) {
+    setName(c.name);
+    const a = c.address || {};
+    const next = { phone: c.phone, line1: a.line1 || "", line2: a.line2 || "", postcode: a.postcode || "", notes: a.notes || "" };
+    setRows(null);
+    if (a.lat && a.lng) {
+      setDrop(next);
+      api("/delivery/quote", { method: "POST", body: { lat: a.lat, lng: a.lng } })
+        .then((q) => setDrop({ ...next, lat: a.lat, lng: a.lng, fee: q.fee_pence, miles: q.distance_miles }))
+        .catch((err) => { setDrop({ ...next, lat: a.lat, lng: a.lng }); attempt(async () => { throw err; }); });
+    } else check(next);
+  }
+
+  return (
+    <div className="phone-drop">
+      <form className="pd-find" onSubmit={find}>
+        <input placeholder="Postcode, e.g. B21 9NA" value={pc} onChange={(e) => setPc(e.target.value)} aria-label="Caller's postcode" autoFocus />
+        <input placeholder="House no." value={house} onChange={(e) => setHouse(e.target.value)} aria-label="House number" className="pd-house" />
+        <button className="btn" disabled={busy || pc.trim().length < 3}>{busy ? "…" : "Find"}</button>
+      </form>
+      {rows && rows.length > 0 && (
+        <ul className="pd-results">
+          {rows.map((c, i) => (
+            <li key={i}>
+              <button type="button" className={c.blocked ? "blocked" : ""} onClick={() => pick(c)}>
+                <b>{c.name}</b> · {c.phone}{c.blocked ? " · ⚠️ blocked" : ""}
+                <span>{c.address?.line1}{c.address?.line2 ? `, ${c.address.line2}` : ""}, {c.address?.postcode}</span>
+                <small>{c.orders} order{c.orders === 1 ? "" : "s"}, last {new Date(c.last_order).toLocaleDateString("en-GB")}{c.usual?.length ? ` · usually ${c.usual.join(", ")}` : ""}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows && rows.length === 0 && <p className="muted small">No one has ordered from there yet. Type the new customer's details below.</p>}
+      <div className="pd-fields">
+        <input placeholder="Phone number" type="tel" value={d.phone || ""} onChange={set("phone")} aria-label="Customer phone" />
+        <input placeholder="House number and street" value={d.line1 || ""} onChange={set("line1")} aria-label="Address line 1" />
+        <input placeholder="Flat, area (optional)" value={d.line2 || ""} onChange={set("line2")} aria-label="Address line 2" />
+        <div className="pd-row">
+          <input placeholder="Postcode" value={d.postcode || ""} onChange={set("postcode")} aria-label="Postcode" />
+          <button type="button" className="btn ghost small" onClick={() => check()} disabled={!(d.postcode || "").trim()}>Check postcode</button>
+        </div>
+        <input placeholder="Notes for the driver (optional)" value={d.notes || ""} onChange={set("notes")} aria-label="Driver notes" />
+        {d.fee === undefined && (d.postcode || "").trim() && <p className="muted small">Tap "Check postcode" to work out the delivery fee.</p>}
       </div>
     </div>
   );
