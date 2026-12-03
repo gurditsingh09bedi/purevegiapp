@@ -111,6 +111,21 @@ def monitor(db: Session = Depends(get_db), cfg: AppConfig = Depends(config), s: 
         c.add(S, "Stripe card payments", "warn", "No Stripe key: online card payments are off",
               "Add PV_STRIPE_SECRET_KEY and PV_STRIPE_WEBHOOK_SECRET from your Stripe account")
 
+    L = "Legal (UK)"
+    missing = [label for label, v in (("business name", s.legal_name), ("contact email", s.contact_email),
+                                      ("ICO data protection fee reference", s.ico_registration)) if not v.strip()]
+    c.add(L, "Business details on the website", "ok" if not missing else "warn",
+          "Name, contact email and ICO reference are shown" if not missing else "Missing: " + ", ".join(missing),
+          "Fill them in under Settings > Business and legal details")
+    if s.allergens_checked_on:
+        age = (t.date() - s.allergens_checked_on).days
+        c.add(L, "Allergens confirmed", "ok" if age <= 90 else "warn",
+              f"Checked by {s.allergens_checked_by or 'staff'} {age} day{'s' if age != 1 else ''} ago",
+              "Ask the owner to re-check every dish's allergens in Menu")
+    else:
+        c.add(L, "Allergens confirmed", "warn", "Nobody has confirmed the allergen lists yet",
+              "The owner checks every dish, then taps 'All allergens checked' in Menu")
+
     # --- Staff accounts --------------------------------------------------------------------
     A = "Staff accounts"
     staff = list(db.scalars(select(User).where(User.role.in_(list(STAFF_ROLES)))))

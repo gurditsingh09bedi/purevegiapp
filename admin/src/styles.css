@@ -467,3 +467,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .takings-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .takings-form input { width: 220px; }
 .takings-hide { margin: -6px 0 14px; text-align: right; }
+.allergen-check { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.allergen-check > span { font-size: 26px; }
+.allergen-check > div { flex: 1; min-width: 240px; }
+.allergen-check.stale { border-color: #f1cf94; background: #fff8ea; }

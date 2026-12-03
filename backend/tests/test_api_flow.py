@@ -789,3 +789,32 @@ def test_stripe_webhook_checks_the_amount_and_refunds_late_payments(client, monk
     hook(o["total_pence"])
     assert refunds == ["pi_test_1"]
     s.close()
+
+
+def test_legal_details_allergen_check_and_deleting_an_account(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    r = c.patch("/admin/settings", headers=owner, json={"legal_name": "Pure Vegi Ltd", "company_number": "12345678",
+                                                         "contact_email": "info@purevegi.store", "ico_registration": "ZB123456"})
+    assert r.status_code == 200, r.text
+    assert c.post("/admin/allergens/confirm").status_code == 401
+    assert c.post("/admin/allergens/confirm", headers=owner).json()["allergens_checked_by"] == "Owner"
+    legal = c.get("/restaurant").json()["legal"]
+    assert legal["legal_name"] == "Pure Vegi Ltd" and legal["company_number"] == "12345678" and legal["allergens_checked_on"]
+
+    # A customer deletes their account: details wiped, the order stays for the tax records
+    _signup(c, "leaving@outlook.com", "07700 900888", name="Leaving Person")
+    me = login(c, "leaving@outlook.com", "Green-Samosa-42")
+    at_time(EVENING)
+    o = c.post("/orders", headers=me, json={"type": "collection", "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
+    assert o.status_code == 201, o.text
+    assert c.post("/auth/delete-account", headers=me, json={"password": "wrong"}).status_code == 403
+    assert c.post("/auth/delete-account", headers=me, json={"password": "Green-Samosa-42"}).status_code == 204
+    assert c.get("/auth/me", headers=me).status_code == 401
+    assert c.post("/auth/login", json={"email": "leaving@outlook.com", "password": "Green-Samosa-42"}).status_code == 401
+    kept = next(x for x in c.get("/admin/orders", headers=owner).json() if x["id"] == o.json()["id"])
+    assert kept["customer_name"] == "Deleted customer" and kept["customer_phone"] == ""
+    # The same email and phone can sign up again later
+    assert _signup(c, "leaving@outlook.com", "07700 900888").status_code == 201
+    # Staff can't delete their login this way
+    assert c.post("/auth/delete-account", headers=owner, json={"password": "owner-pass-123"}).status_code == 403

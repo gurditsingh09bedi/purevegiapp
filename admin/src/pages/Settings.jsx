@@ -11,6 +11,7 @@ export default function Settings() {
   return (
     <>
       <Loading state={state}>{(s) => <SettingsForm initial={s} onSaved={state.reload} />}</Loading>
+      <Loading state={state}>{(s) => <LegalDetails initial={s} onSaved={state.reload} />}</Loading>
       <NotifySetup />
     </>
   );
@@ -227,5 +228,39 @@ function ReviewsEditor({ list, onChange }) {
       ))}
       {list.length < 12 && <button type="button" className="btn small" onClick={() => onChange([...list, { name: "", rating: 5, text: "", when: "" }])}>+ Add a review</button>}
     </div>
+  );
+}
+
+// UK rules: the website must show who runs the business. These appear in the footer, privacy policy and terms.
+const LEGAL_FIELDS = [
+  ["legal_name", "Legal business name", "The company name (e.g. Pure Vegi Ltd), or the owner's full name if a sole trader"],
+  ["company_number", "Company number", "Only for a limited company (Companies House)"],
+  ["registered_office", "Registered office address", "Only if different from the restaurant's address"],
+  ["vat_number", "VAT number", "Only if VAT-registered"],
+  ["contact_email", "Contact email for customers", "e.g. info@purevegi.store"],
+  ["ico_registration", "ICO registration number", "From the data protection fee (ico.org.uk/fee), e.g. ZB123456"],
+];
+
+function LegalDetails({ initial, onSaved }) {
+  const [f, setF] = useState(() => Object.fromEntries(LEGAL_FIELDS.map(([k]) => [k, initial[k] || ""])));
+  async function save(e) {
+    e.preventDefault();
+    const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()]));
+    const ok = await attempt(() => api("/admin/settings", { method: "PATCH", body }), "Business details saved");
+    if (ok) onSaved();
+  }
+  return (
+    <form className="card" onSubmit={save}>
+      <h2>Business and legal details</h2>
+      <p className="muted">Shown at the bottom of the website and in the privacy policy and terms, as UK law requires. Leave a box empty if it doesn't apply.</p>
+      <div className="grid2">
+        {LEGAL_FIELDS.map(([k, label, hint]) => (
+          <Field key={k} label={label} hint={hint}>
+            <input value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} type={k === "contact_email" ? "email" : "text"} />
+          </Field>
+        ))}
+      </div>
+      <button className="btn primary">Save business details</button>
+    </form>
   );
 }

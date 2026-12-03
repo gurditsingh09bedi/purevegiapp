@@ -93,6 +93,19 @@ class RestaurantSettings(BaseModel):
     ticket_amber_minutes: int = Field(10, ge=1)
     ticket_red_minutes: int = Field(15, ge=1)
     online_orders_paused: bool = False
+
+    # --- Legal details (shown in the website footer, privacy policy and terms) ---------------------
+    # UK rules: a business selling online must show who it is. A limited company also shows its number
+    # and registered office (Companies (Trading Disclosures) Regulations 2008).
+    legal_name: str = Field("", max_length=160)  # e.g. "Pure Vegi Ltd" or the owner's name if a sole trader
+    company_number: str = Field("", max_length=20)
+    registered_office: str = Field("", max_length=300)
+    vat_number: str = Field("", max_length=20)
+    contact_email: str = Field("", max_length=254)
+    ico_registration: str = Field("", max_length=20)  # data protection fee reference (ico.org.uk)
+    # Allergens: the owner confirms every dish's allergen list is right (after any menu or recipe change).
+    allergens_checked_on: date | None = None
+    allergens_checked_by: str = Field("", max_length=120)
     # Busy meter on the website: how many orders on the go count as "busy" / "very busy".
     busy_orders: int = Field(4, ge=1, le=100)
     very_busy_orders: int = Field(8, ge=2, le=200)

@@ -228,7 +228,9 @@ export default function Checkout() {
           {promo && <p className="muted small">Your offer is applied when you place the order.</p>}
           {belowMin && <p className="notice">Minimum order for delivery is {money(d.min_order_pence)}.</p>}
           {error && <p className="error" role="alert">{error}</p>}
+          <p className="small allergy-line">🥜 <b>Food allergy?</b> Please call us on {restaurant?.phone || "0121 554 7949"} before ordering, and add it to your notes. <Link to="/allergens">Allergen info</Link></p>
           <button className="btn primary wide big" disabled={!ready || busy}>{busy ? "Placing order…" : "Place order and pay"}</button>
+          <p className="muted small center">By placing your order you agree to our <Link to="/terms">terms</Link>. See how we use your details in our <Link to="/privacy">privacy policy</Link>.</p>
           {!ready && !busy && <p className="muted small center">{!canOrder ? (type === "delivery" ? "Delivery is closed right now." : "We're closed right now.") : type === "delivery" && !quote ? "Check your postcode to continue." : "Fill in your details to continue."}</p>}
         </aside>
       </div>

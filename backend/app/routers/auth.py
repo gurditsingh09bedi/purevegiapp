@@ -12,7 +12,7 @@ from ..deps import config, current_user, now
 from ..domain.identity import email_key, is_disposable, password_problem, password_stamp
 from ..models import Device, Notification, User
 from ..ratelimit import client_ip, hit, limit, note
-from ..schemas import DeviceIn, ForgotIn, LoginIn, PasswordChangeIn, RegisterIn, ResetIn, TokenOut, UserOut
+from ..schemas import DeleteAccountIn, DeviceIn, ForgotIn, LoginIn, PasswordChangeIn, RegisterIn, ResetIn, TokenOut, UserOut
 from ..security import create_token, decode_token, hash_password, verify_password
 from ..services.notify import Sender
 
@@ -79,6 +79,33 @@ def change_password(body: PasswordChangeIn, request: Request, user: User = Depen
     user.password_hash = hash_password(body.new_password)
     db.commit()
     return _token(user, cfg)
+
+
+@router.post("/delete-account", status_code=204)
+def delete_account(body: DeleteAccountIn, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """UK GDPR right to erasure: a customer deletes their own account. Their name, email, phone and saved
+    addresses are wiped; the orders stay (without their details) because the law needs sales records for tax."""
+    from ..models import Order, Role, WebPushSubscription
+
+    hit(f"delete-account:{user.id}", 5, 900)
+    if user.role != Role.CUSTOMER:
+        raise HTTPException(403, "staff logins are removed by the owner")
+    if not user.password_hash or not verify_password(body.password, user.password_hash):
+        raise HTTPException(403, "that password isn't right")
+    for o in db.scalars(select(Order).where(Order.user_id == user.id)):
+        o.customer_name, o.customer_phone, o.customer_email, o.push_token = "Deleted customer", "", None, None
+        if o.address:
+            o.address = {"line1": "(deleted)", "postcode": (o.address.get("postcode") or "")[:4].strip()}
+        o.notes = ""
+        o.user_id = None
+    db.execute(Device.__table__.delete().where(Device.user_id == user.id))
+    db.execute(Notification.__table__.delete().where(Notification.user_id == user.id))
+    db.execute(WebPushSubscription.__table__.delete().where(WebPushSubscription.user_id == user.id))
+    user.name, user.email, user.email_key, user.phone = "Deleted customer", None, None, None
+    user.password_hash, user.is_active, user.marketing_opt_in = None, False, False
+    db.commit()
+    note("account_deleted", f"user {user.id} from {client_ip(request)}")
+    return None
 
 
 @router.post("/forgot", status_code=204)

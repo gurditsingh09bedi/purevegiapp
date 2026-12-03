@@ -50,6 +50,7 @@ export default function Menu() {
           <button className="btn" disabled={!newCat.trim()}>Add category</button>
         </form>
       </PageHead>
+      {conf.data && <AllergenCheck conf={conf.data} onDone={conf.reload} />}
 
       <section className="card special-admin">
         {spItem ? (
@@ -270,5 +271,30 @@ function PhotoPicker({ value, name, onChange }) {
       </div>
       {showLink && <input type="url" placeholder="https://..." value={value?.startsWith("/photos/") ? "" : value} onChange={(e) => onChange(e.target.value)} />}
     </div>
+  );
+}
+
+// The restaurant is legally responsible for allergen information (Food Information Regulations 2014).
+// The owner checks every dish, then confirms here; the date shows on the website's allergen page.
+function AllergenCheck({ conf, onDone }) {
+  const when = conf.allergens_checked_on ? new Date(conf.allergens_checked_on) : null;
+  const days = when ? Math.floor((Date.now() - when.getTime()) / 86400000) : null;
+  const stale = !when || days > 90;
+  async function confirm() {
+    const ok = window.confirm("Have you checked the allergens of EVERY dish and extra against the current recipes and ingredient labels?\n\n"
+      + "Pure Vegi is legally responsible for this information. Only confirm if every dish is right.");
+    if (!ok) return;
+    if (await attempt(() => api("/admin/allergens/confirm", { method: "POST" }), "Thank you: allergens confirmed")) onDone();
+  }
+  return (
+    <section className={`card allergen-check ${stale ? "stale" : ""}`}>
+      <span aria-hidden="true">{stale ? "⚠️" : "✅"}</span>
+      <div>
+        <b>{when ? `Allergens last checked by ${conf.allergens_checked_by || "staff"} on ${when.toLocaleDateString("en-GB")}` : "Allergens not confirmed yet"}</b>
+        <p className="muted small">Check every dish (Edit → Allergens) after any recipe or supplier change. The restaurant is legally responsible
+          for this information. {stale && when ? "It's over 3 months since the last check." : ""}</p>
+      </div>
+      <button className="btn primary" onClick={confirm}>All allergens checked</button>
+    </section>
   );
 }

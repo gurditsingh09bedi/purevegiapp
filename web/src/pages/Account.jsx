@@ -84,6 +84,7 @@ function SignIn({ onUser }) {
         )}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn primary wide big" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
+        {mode === "register" && <p className="muted small center">By creating an account you agree to our <Link to="/terms">terms</Link>. Read our <Link to="/privacy">privacy policy</Link>.</p>}
         <p className="center small">
           {mode === "login" ? "New here? " : "Already have an account? "}
           <button type="button" className="linklike" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
@@ -105,6 +106,7 @@ function MyOrders({ user, logout }) {
       <h1>Hi {user.name.split(" ")[0]}</h1>
       <p className="muted">{user.loyalty_points} loyalty points · <button className="linklike" onClick={logout}>Log out</button></p>
       <ChangePassword />
+      <DeleteAccount logout={logout} />
       {upcoming.length > 0 && (
         <>
           <h2>Your table bookings</h2>
@@ -208,6 +210,37 @@ export function ResetPassword() {
           </>
         )}
       </section>
+    </form>
+  );
+}
+
+// UK GDPR right to erasure: the customer deletes their own account.
+function DeleteAccount({ logout }) {
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [error, setError] = useState("");
+  async function remove(e) {
+    e.preventDefault();
+    if (!window.confirm("Delete your Pure Vegi account? This can't be undone.")) return;
+    try {
+      await api("/auth/delete-account", { method: "POST", body: { password: pw } });
+      logout();
+      navigate("/");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  if (!open) return <p className="small"><button className="linklike muted" onClick={() => setOpen(true)}>Delete my account</button></p>;
+  return (
+    <form className="panel" onSubmit={remove}>
+      <h2>Delete my account</h2>
+      <p className="muted small">Your name, email, phone and addresses are removed for good. We keep your past orders without your details,
+        because the law needs us to keep sales records. See our <Link to="/privacy">privacy policy</Link>.</p>
+      <label className="field"><span className="field-label">Your password</span>
+        <input type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn danger">Delete my account</button>{" "}
+      <button type="button" className="btn ghost" onClick={() => { setOpen(false); setError(""); }}>Keep my account</button>
     </form>
   );
 }

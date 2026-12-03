@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..config import AppConfig
 from ..db import get_db
-from ..deps import admin_only, config, settings
+from ..deps import admin_only, config, now, settings
 from ..domain.identity import email_key, password_problem
 from ..domain.order_flow import Status
 from ..domain.settings import RestaurantSettings
@@ -37,6 +37,22 @@ from ..services.settings_store import save_settings
 from .orders import order_out
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(admin_only)])
+
+
+# --- Allergens: the owner confirms the list is right ---------------------------------------
+
+
+@router.post("/allergens/confirm", response_model=RestaurantSettings)
+def confirm_allergens(db: Session = Depends(get_db), s: RestaurantSettings = Depends(settings), actor: User = Depends(admin_only),
+                      at: datetime = Depends(now)):
+    """Records who checked every dish's allergens, and when (shown on the website's allergen page)."""
+    from zoneinfo import ZoneInfo
+
+    s.allergens_checked_on = at.astimezone(ZoneInfo(s.timezone)).date()
+    s.allergens_checked_by = actor.name
+    save_settings(db, s)
+    db.commit()
+    return s
 
 
 # --- Dish photos ---------------------------------------------------------------------------

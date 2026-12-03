@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { busy, enableWebPush, photoUrl, webPushState } from "./api.js";
 import { buzz, flyToCart, tiltProps } from "./fx.js";
 import { money, whenOpen } from "./format.js";
+import { BusinessDetails } from "./pages/Legal.jsx";
 import { Link, navigate, openNow, useApp } from "./state.jsx";
 
 // Shown while we're closed: you can still order, for later.
@@ -269,7 +270,10 @@ export function Footer() {
       </div>
       <div>
         <p className="muted small">Vegetarian food with vegan options. Allergen information is on every dish; please tell us about any allergy before ordering.</p>
-        <p className="muted small">© {new Date().getFullYear()} Pure Vegi</p>
+        <nav className="foot-links" aria-label="Policies">
+          <Link to="/privacy">Privacy</Link><Link to="/terms">Terms and refunds</Link><Link to="/allergens">Allergens</Link><Link to="/privacy#cookies">Cookies</Link>
+        </nav>
+        <p className="muted small">© {new Date().getFullYear()} <BusinessDetails compact /></p>
       </div>
     </footer>
   );
