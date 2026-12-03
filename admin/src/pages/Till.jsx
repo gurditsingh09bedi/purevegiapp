@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, kitchenSocket, photoUrl } from "../api.js";
 import { money } from "../format.js";
+import { ReceiptModal } from "../receipt.jsx";
 import { attempt, toast, useLoad } from "../ui.jsx";
 
 
@@ -18,7 +19,8 @@ export default function Till() {
   const [paying, setPaying] = useState(null); // "card" | "cash"
   const tables = useLoad(() => api("/till/tables"));
   const waiting = useLoad(() => api("/till/waiting"));
-  const [noteFor, setNoteFor] = useState(null); // basket line whose note is being written
+  const [noteFor, setNoteFor] = useState(null);
+  const [receipt, setReceipt] = useState(null); // the sale just completed: print or email a receipt // basket line whose note is being written
   const [code, setCode] = useState("");
   const [codeOrder, setCodeOrder] = useState(null); // a table order found by its pay code
   const [codePaying, setCodePaying] = useState(null); // "card" | "cash"
@@ -75,6 +77,7 @@ export default function Till() {
     }));
     if (!sale) return;
     toast(`Sale #${sale.id} complete (${method}) and sent to the kitchen`);
+    setReceipt(sale);
     setLines([]); setName(""); setNote(""); setPaying(null);
   }
 
@@ -91,7 +94,7 @@ export default function Till() {
   async function codePaid(method) {
     const o = await attempt(() => api(`/till/pay-code/${codeOrder.pay_code}/paid`, { method: "POST", body: { payment_method: method } }),
       `Table ${codeOrder.table_number} paid by ${method}: order sent to the kitchen`);
-    if (o) { setCodeOrder(null); setCodePaying(null); waiting.reload(); tables.reload(); }
+    if (o) { setCodeOrder(null); setCodePaying(null); waiting.reload(); tables.reload(); if (o !== true) setReceipt(o); }
   }
 
   async function tablePaid(t, method) {
@@ -222,6 +225,7 @@ export default function Till() {
       )}
       {codeOrder && codePaying && <PayModal method={codePaying} total={codeOrder.total_pence} onClose={() => setCodePaying(null)} onDone={() => codePaid(codePaying)} />}
       {picking && <OptionPicker item={picking} onClose={() => setPicking(null)} onAdd={(opts, notes) => { add(picking, opts, notes); setPicking(null); }} />}
+      {receipt && <ReceiptModal order={receipt} title={`Sale #${receipt.id} complete · receipt?`} onClose={() => setReceipt(null)} />}
       {paying && <PayModal method={paying} total={total} onClose={() => setPaying(null)} onDone={(cash) => complete(paying, cash)} />}
     </div>
   );

@@ -131,6 +131,7 @@ export default function Track({ id }) {
         <div className="sum-row total"><span>Total</span><span>{money(order.total_pence)}</span></div>
         {order.type === "dine_in" && <p className="muted small">Pay at the end of your meal, at the counter or with your server.</p>}
         {order.address && <p className="muted small">Delivering to {order.address.line1}, {order.address.postcode}</p>}
+        {order.paid_at && <CustomerReceipt order={order} restaurant={restaurant} />}
       </section>
 
       {order.type === "dine_in" && !stopped && table && <Link to={`/t/${table.token}`} className="btn ghost">Order more for the table</Link>}
@@ -170,6 +171,53 @@ function ReviewPop({ url, done, onClose }) {
         </div>
         <button className="btn primary wide big rp-cta" onClick={go}>✍️ Write a Google review</button>
         <button className="rp-later" onClick={onClose}>Maybe later</button>
+      </div>
+    </div>
+  );
+}
+
+// Paid orders: a receipt the customer can print (or save as PDF) or have emailed.
+function CustomerReceipt({ order, restaurant }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [msg, setMsg] = useState(null);
+  const r = restaurant || {};
+  const l = r.legal || {};
+  async function send(e) {
+    e.preventDefault();
+    try {
+      await api(`/orders/${order.id}/receipt`, { method: "POST", headers: orderHeaders(order.id), body: { email: email.trim() || null } });
+      setMsg({ ok: true, text: "Receipt sent. Check your inbox (and spam)." });
+    } catch (err) {
+      setMsg({ ok: false, text: err.message });
+    }
+  }
+  if (!open) return <p className="small"><button className="linklike" onClick={() => setOpen(true)}>🧾 Get a receipt</button></p>;
+  const when = new Date(order.paid_at);
+  return (
+    <div className="cust-receipt">
+      <div className="receipt-print">
+        <div className="receipt-paper">
+          <b>{r.name || "Pure Vegi"}</b>{l.legal_name && l.legal_name !== r.name ? <span> · {l.legal_name}</span> : null}
+          <div className="muted small">{r.address} · {r.phone}{l.vat_number ? ` · VAT no. ${l.vat_number}` : ""}</div>
+          <div className="small">Order #{order.id} · {when.toLocaleDateString("en-GB")} {when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div>
+          <ul className="sum-lines">
+            {order.items.map((it, i) => <li key={i}><span>{it.quantity}× {it.name}</span><span>{money(it.unit_price_pence * it.quantity)}</span></li>)}
+          </ul>
+          {order.delivery_fee_pence > 0 && <div className="sum-row"><span>Delivery</span><span>{money(order.delivery_fee_pence)}</span></div>}
+          {order.discount_pence > 0 && <div className="sum-row"><span>Offer</span><span>−{money(order.discount_pence)}</span></div>}
+          {order.tip_pence > 0 && <div className="sum-row"><span>Tip</span><span>{money(order.tip_pence)}</span></div>}
+          <div className="sum-row total"><span>Total paid</span><span>{money(order.total_pence)}</span></div>
+          {l.vat_number && <p className="muted small">Prices include VAT where it applies.</p>}
+        </div>
+      </div>
+      <div className="receipt-actions">
+        <button className="btn ghost" onClick={() => window.print()}>Print or save as PDF</button>
+        <form onSubmit={send} className="receipt-mail">
+          <input type="email" placeholder="Email (optional if you gave one)" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button className="btn">Email it</button>
+        </form>
+        {msg && <p className={msg.ok ? "ok-text" : "error"} role="status">{msg.text}</p>}
       </div>
     </div>
   );

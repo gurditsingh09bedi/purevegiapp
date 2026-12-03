@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -54,6 +54,15 @@ class ForgotIn(BaseModel):
 class ResetIn(BaseModel):
     token: str = Field(max_length=1000)
     password: str = Field(min_length=8, max_length=200)
+
+
+class ReceiptIn(BaseModel):
+    email: str | None = Field(None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class DayReportIn(BaseModel):
+    day: date
+    password: str = Field(max_length=200)
 
 
 class ReportIn(BaseModel):

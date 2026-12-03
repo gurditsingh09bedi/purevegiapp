@@ -818,3 +818,31 @@ def test_legal_details_allergen_check_and_deleting_an_account(client):
     assert _signup(c, "leaving@outlook.com", "07700 900888").status_code == 201
     # Staff can't delete their login this way
     assert c.post("/auth/delete-account", headers=owner, json={"password": "owner-pass-123"}).status_code == 403
+
+
+def test_end_of_day_report_and_receipts(client, monkeypatch):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    item = plain_item(c)
+    sale = {"items": [{"menu_item_id": item, "quantity": 2}], "payment_method": "card"}
+    card = c.post("/till/orders", headers=owner, json=sale).json()
+    c.post("/till/orders", headers=owner, json={"items": [{"menu_item_id": item, "quantity": 1}], "payment_method": "cash",
+                                                "service": "eat_in", "cash_given_pence": 5000})
+    day = {"day": "2026-10-02"}
+    assert c.post("/admin/reports/day", headers=owner, json={**day, "password": "guess"}).status_code == 403
+    r = c.post("/admin/reports/day", headers=owner, json={**day, "password": "owner-pass-123"}).json()
+    assert r["orders"] == 2 and r["methods"]["card"]["orders"] == 1 and r["methods"]["cash"]["orders"] == 1
+    assert r["total_pence"] == r["methods"]["card"]["total_pence"] + r["methods"]["cash"]["total_pence"]
+    assert {ch["name"] for ch in r["channels"]} == {"Till takeaway", "Till eat in"}
+    assert r["top_dishes"][0]["quantity"] == 3
+
+    from app.services import notify
+
+    sent = []
+    monkeypatch.setattr(notify.Sender, "email", lambda self, to, subject, text, link=None: sent.append((to, text)) or True)
+    guest = {"email": "guest@outlook.com"}
+    assert c.post(f"/orders/{card['id']}/receipt", json=guest).status_code == 404  # staff or the customer only
+    assert c.post(f"/orders/{card['id']}/receipt", headers=owner, json={"email": "guest@outlook.com"}).status_code == 204
+    to, text = sent[0]
+    assert to == "guest@outlook.com" and f"Order #{card['id']}" in text and "TOTAL" in text and "Paid by card" in text

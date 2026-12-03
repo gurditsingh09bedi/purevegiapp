@@ -16,7 +16,7 @@ from ..domain.settings import RestaurantSettings
 from ..models import INSIDE_ROLES, Order, Role, User, utcnow
 from ..ratelimit import limit
 from ..realtime import Outbox, get_outbox
-from ..schemas import OrderCreate, OrderOut, PaymentStart
+from ..schemas import OrderCreate, OrderOut, PaymentStart, ReceiptIn
 from ..security import create_token, decode_token
 from ..services import orders as svc
 from ..services import payments
@@ -174,6 +174,65 @@ def track_order(
     if order is None or not _can_view(order, user, x_guest_phone, x_order_token, cfg.jwt_secret):
         raise HTTPException(404, "order not found")
     return order_out(order, s)
+
+
+def receipt_text(order: Order, s: RestaurantSettings) -> str:
+    """A plain receipt for email (the screens print a nicer one)."""
+    from zoneinfo import ZoneInfo
+
+    money = lambda p: f"£{p / 100:.2f}"  # noqa: E731
+    paid = order.paid_at or order.created_at
+    paid = (paid if paid.tzinfo else paid.replace(tzinfo=ZoneInfo("UTC"))).astimezone(ZoneInfo(s.timezone))
+    lines = [s.legal_name or s.name, s.address, s.phone]
+    if s.vat_number:
+        lines.append(f"VAT number {s.vat_number}")
+    lines += ["", f"Order #{order.id}  {paid:%d/%m/%Y %H:%M}", ""]
+    for it in order.items:
+        opts = ", ".join(o["name"] for o in (it.options or []))
+        lines.append(f"{it.quantity} x {it.name}{f' ({opts})' if opts else ''}  {money(it.unit_price_pence * it.quantity)}")
+        if it.notes:
+            lines.append(f"    Note: {it.notes}")
+    lines += ["", f"Subtotal  {money(order.subtotal_pence)}"]
+    if order.discount_pence:
+        lines.append(f"Offer  -{money(order.discount_pence)}")
+    if order.delivery_fee_pence:
+        lines.append(f"Delivery  {money(order.delivery_fee_pence)}")
+    if order.tip_pence:
+        lines.append(f"Tip  {money(order.tip_pence)}")
+    lines += [f"TOTAL  {money(order.total_pence)}",
+              f"Paid by {order.payment_method or 'card online'}" if order.paid_at else "Not paid yet"]
+    if s.vat_number:
+        lines.append("Prices include VAT where it applies.")
+    lines += ["", "Thank you for choosing Pure Vegi!"]
+    return "\n".join(lines)
+
+
+@router.post("/orders/{order_id}/receipt", status_code=204)
+def email_receipt(
+    order_id: int,
+    body: ReceiptIn,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(optional_user),
+    s: RestaurantSettings = Depends(settings),
+    cfg: AppConfig = Depends(config),
+    x_order_token: str | None = Header(None),
+):
+    """Email a receipt: staff to any address the customer gives at the till; customers to their own order."""
+    from ..ratelimit import hit
+    from ..services.notify import Sender
+
+    order = db.get(Order, order_id)
+    if order is None or not _can_view(order, user, None, x_order_token, cfg.jwt_secret):
+        raise HTTPException(404, "order not found")
+    if order.paid_at is None:
+        raise HTTPException(409, "a receipt is available once the order is paid")
+    hit(f"receipt:{order_id}", 5, 3600)  # no using this to spam someone
+    to = (body.email or order.customer_email or (user.email if user and user.role == Role.CUSTOMER else None) or "").strip()
+    if not to:
+        raise HTTPException(422, "please type an email address")
+    if not Sender(cfg).email(to, f"Your receipt for order #{order.id}", receipt_text(order, s)):
+        raise HTTPException(503, "the receipt email couldn't be sent right now - please try again")
+    return None
 
 
 @router.post("/orders/{order_id}/test-pay", response_model=OrderOut)

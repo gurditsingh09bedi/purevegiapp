@@ -19,6 +19,7 @@ from ..schemas import (
     CategoryIn,
     CategoryOut,
     CustomerOut,
+    DayReportIn,
     MenuItemIn,
     MenuItemOut,
     NotifyTestIn,
@@ -420,13 +421,8 @@ def sales_report(start: datetime, end: datetime, db: Session = Depends(get_db)):
 def payments_report(body: ReportIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
     """Paid sales between two times by how they were paid: card / cash at the till, or online (pence).
     The takings are private: the owner or manager types their own password again every time."""
-    from ..ratelimit import client_ip, hit, note
-    from ..security import verify_password
 
-    hit(f"takings:{actor.id}", 10, 900)
-    if not actor.password_hash or not verify_password(body.password, actor.password_hash):
-        note("login_failed", f"{actor.email} (takings password) from {client_ip(request)}")
-        raise HTTPException(403, "that password isn't right")  # 403, not 401: a typo must not log you out
+    _takings_password(actor, body.password, request)
     start, end = body.start, body.end
     rows = db.execute(
         select(Order.payment_method, func.count(Order.id), func.sum(Order.total_pence))
@@ -434,6 +430,74 @@ def payments_report(body: ReportIn, request: Request, db: Session = Depends(get_
         .group_by(Order.payment_method)
     ).all()
     return [{"method": m or "online", "orders": n, "total_pence": total or 0} for m, n, total in rows]
+
+
+def _takings_password(actor: User, password: str, request: Request) -> None:
+    from ..ratelimit import client_ip, hit, note
+    from ..security import verify_password
+
+    hit(f"takings:{actor.id}", 10, 900)
+    if not actor.password_hash or not verify_password(password, actor.password_hash):
+        note("login_failed", f"{actor.email} (takings password) from {client_ip(request)}")
+        raise HTTPException(403, "that password isn't right")  # 403, not 401: a typo must not log you out
+
+
+_CHANNEL = {"delivery": "Online delivery", "collection": "Online collection", "dine_in": "Table (QR)",
+            "takeaway": "Till takeaway", "eat_in": "Till eat in"}
+
+
+@router.post("/reports/day")
+def end_of_day(body: DayReportIn, request: Request, db: Session = Depends(get_db), actor: User = Depends(admin_only),
+               s: RestaurantSettings = Depends(settings)):
+    """End-of-day report for one day (restaurant time): takings by card / cash / online with tips, by channel,
+    refunds, best sellers. Password needed every time, like the takings."""
+    from collections import Counter
+    from datetime import time as dtime
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    _takings_password(actor, body.password, request)
+    tz = ZoneInfo(s.timezone)
+    start = datetime.combine(body.day, dtime(0), tz)
+    end = start + timedelta(days=1)
+    orders = db.scalars(select(Order).where(Order.paid_at >= start, Order.paid_at < end).order_by(Order.paid_at)).all()
+    good = [o for o in orders if o.status not in (Status.REJECTED, Status.CANCELLED)]
+    refunded = [o for o in orders if o.status in (Status.REJECTED, Status.CANCELLED)]
+
+    methods = {}
+    for m in ("card", "cash", "online"):
+        mine = [o for o in good if (o.payment_method or "online") == m]
+        methods[m] = {"orders": len(mine), "total_pence": sum(o.total_pence for o in mine),
+                      "tips_pence": sum(o.tip_pence or 0 for o in mine)}
+    channels = Counter()
+    channel_pence = Counter()
+    for o in good:
+        key = o.service if o.channel == "till" and o.service else (o.type.value if hasattr(o.type, "value") else str(o.type))
+        channels[_CHANNEL.get(key, key)] += 1
+        channel_pence[_CHANNEL.get(key, key)] += o.total_pence
+    dishes = Counter()
+    for o in good:
+        for it in o.items:
+            dishes[it.name] += it.quantity
+    total = sum(o.total_pence for o in good)
+    local = lambda d: (d if d.tzinfo else d.replace(tzinfo=ZoneInfo("UTC"))).astimezone(tz).strftime("%H:%M")  # noqa: E731
+    return {
+        "day": body.day.isoformat(),
+        "made_by": actor.name,
+        "orders": len(good),
+        "total_pence": total,
+        "average_pence": total // len(good) if good else 0,
+        "subtotal_pence": sum(o.subtotal_pence for o in good),
+        "discount_pence": sum(o.discount_pence or 0 for o in good),
+        "delivery_fee_pence": sum(o.delivery_fee_pence or 0 for o in good),
+        "tips_pence": sum(o.tip_pence or 0 for o in good),
+        "methods": methods,
+        "channels": [{"name": k, "orders": v, "total_pence": channel_pence[k]} for k, v in channels.most_common()],
+        "refunded": {"orders": len(refunded), "total_pence": sum(o.total_pence for o in refunded)},
+        "top_dishes": [{"name": k, "quantity": v} for k, v in dishes.most_common(10)],
+        "first_sale": local(good[0].paid_at) if good else None,
+        "last_sale": local(good[-1].paid_at) if good else None,
+    }
 
 
 def _404(what: str):

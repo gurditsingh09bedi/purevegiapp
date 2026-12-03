@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { clock, dayAndTime, money, STATUS_LABEL, TYPE_LABEL } from "../format.js";
+import { ReceiptModal } from "../receipt.jsx";
 import { Loading, PageHead, useLoad } from "../ui.jsx";
 
 const FILTERS = ["", "pending_payment", "placed", "accepted", "preparing", "ready", "out_for_delivery", "delivered", "collected", "served", "rejected", "cancelled"];
@@ -8,6 +9,7 @@ const FILTERS = ["", "pending_payment", "placed", "accepted", "preparing", "read
 export default function Orders() {
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(null);
+  const [receipt, setReceipt] = useState(null);
   const state = useLoad(() => api("/admin/orders", { query: { status: status || undefined, limit: 200 } }), [status]);
 
   return (
@@ -48,6 +50,7 @@ export default function Orders() {
                                 Subtotal {money(o.subtotal_pence)} · Delivery {money(o.delivery_fee_pence)} · Discount −{money(o.discount_pence)} · Tip {money(o.tip_pence)}
                               </p>
                               {o.address && <p>Deliver to: {o.address.line1}, {o.address.postcode}{o.address.notes ? ` (${o.address.notes})` : ""}</p>}
+                              {o.paid_at && <button className="btn ghost small" onClick={() => setReceipt(o)}>🧾 Receipt (print or email)</button>}
                             </div>
                             <div>
                               <h3>Timeline</h3>
@@ -64,44 +67,46 @@ export default function Orders() {
           )
         }
       </Loading>
+      {receipt && <ReceiptModal order={receipt} onClose={() => setReceipt(null)} />}
     </>
   );
 }
 
-// Today's takings stay hidden. Showing them needs the owner's or manager's own password, every time, and they
-// hide again by themselves after 60 seconds (or when you leave the page).
-const SHOW_FOR = 60;
+// Takings and the end-of-day report stay hidden. Showing them needs the owner's or manager's own password, every
+// time; they hide again by themselves after 3 minutes (or when you leave the page).
+const SHOW_FOR = 180;
+const todayLocal = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 
 function Takings() {
-  const [rows, setRows] = useState(null);
+  const [rep, setRep] = useState(null);
   const [asking, setAsking] = useState(false);
   const [pw, setPw] = useState("");
+  const [day, setDay] = useState(todayLocal());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(0);
+  const [counted, setCounted] = useState("");
 
   useEffect(() => {
-    if (!rows) return undefined;
+    if (!rep) return undefined;
     setLeft(SHOW_FOR);
     const t = setInterval(() => setLeft((l) => {
-      if (l <= 1) { setRows(null); return 0; }
+      if (l <= 1) { setRep(null); return 0; }
       return l - 1;
     }), 1000);
-    const hide = () => document.visibilityState === "hidden" && setRows(null);
+    const hide = () => document.visibilityState === "hidden" && setRep(null);
     document.addEventListener("visibilitychange", hide);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", hide); };
-  }, [rows]);
+  }, [rep]);
 
   async function show(e) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const end = new Date(start.getTime() + 86400000);
     try {
-      const r = await api("/admin/reports/payments", { method: "POST", body: { start: start.toISOString(), end: end.toISOString(), password: pw } });
-      setRows(r);
+      setRep(await api("/admin/reports/day", { method: "POST", body: { day, password: pw } }));
       setAsking(false);
+      setCounted("");
     } catch (err) {
       setError(err.status === 403 ? "That password isn't right." : err.message);
     } finally {
@@ -110,16 +115,64 @@ function Takings() {
     }
   }
 
-  if (rows) {
-    const by = Object.fromEntries(rows.map((r) => [r.method, r]));
+  if (rep) {
+    const m = rep.methods;
+    const cashIn = counted === "" ? null : Math.round(parseFloat(counted) * 100);
+    const diff = cashIn === null || Number.isNaN(cashIn) ? null : cashIn - m.cash.total_pence;
+    const dayText = new Date(`${rep.day}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     return (
-      <section className="takings-wrap" aria-label="Today's takings">
+      <section className="takings-wrap day-report" aria-label="End of day report">
         <div className="cards takings">
           {[["card", "💳 Card (till)"], ["cash", "💷 Cash (till)"], ["online", "🌐 Online"]].map(([k, label]) => (
-            <div key={k} className="card stat"><span className="muted">{label}</span><b>{money(by[k]?.total_pence || 0)}</b><span className="muted small">{by[k]?.orders || 0} sales today</span></div>
+            <div key={k} className="card stat"><span className="muted">{label}</span><b>{money(m[k].total_pence)}</b>
+              <span className="muted small">{m[k].orders} sale{m[k].orders === 1 ? "" : "s"}{m[k].tips_pence ? ` · tips ${money(m[k].tips_pence)}` : ""}</span></div>
           ))}
         </div>
-        <p className="muted small takings-hide">Hiding again in {left}s · <button className="link-btn" onClick={() => setRows(null)}>Hide now</button></p>
+        <div className="card report-print">
+          <div className="card-head">
+            <h2>End of day · {dayText}</h2>
+            <span className="b-actions">
+              <button className="btn ghost small" onClick={() => window.print()}>🖨 Print</button>
+              <button className="btn ghost small" onClick={() => setRep(null)}>Hide</button>
+            </span>
+          </div>
+          <div className="grid2">
+            <div>
+              <table className="table rep-table"><tbody>
+                <tr><td>Orders</td><td className="num"><b>{rep.orders}</b></td></tr>
+                <tr><td>Food and drink</td><td className="num">{money(rep.subtotal_pence)}</td></tr>
+                <tr><td>Offers given</td><td className="num">−{money(rep.discount_pence)}</td></tr>
+                <tr><td>Delivery fees</td><td className="num">{money(rep.delivery_fee_pence)}</td></tr>
+                <tr><td>Tips (for staff)</td><td className="num">{money(rep.tips_pence)}</td></tr>
+                <tr className="rep-total"><td>Total taken</td><td className="num">{money(rep.total_pence)}</td></tr>
+                <tr><td>Average order</td><td className="num">{money(rep.average_pence)}</td></tr>
+                <tr><td>Refunded / cancelled</td><td className="num">{rep.refunded.orders} · {money(rep.refunded.total_pence)}</td></tr>
+                {rep.first_sale && <tr><td>First / last sale</td><td className="num">{rep.first_sale} – {rep.last_sale}</td></tr>}
+              </tbody></table>
+              <div className="cash-count">
+                <h3>Count the cash drawer</h3>
+                <p className="muted small">Cash sales today: <b>{money(m.cash.total_pence)}</b> (not counting the float you started with).</p>
+                <label className="field"><span className="field-label">Cash counted (minus the float), £</span>
+                  <input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="e.g. 245.50" /></label>
+                {diff !== null && (
+                  <p className={`cash-diff ${diff === 0 ? "ok" : diff > 0 ? "over" : "short"}`}>
+                    {diff === 0 ? "✅ Cash matches exactly" : diff > 0 ? `Over by ${money(diff)}` : `Short by ${money(-diff)}`}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div>
+              <h3>By type</h3>
+              <table className="table rep-table"><tbody>
+                {rep.channels.length === 0 && <tr><td className="muted">No sales</td></tr>}
+                {rep.channels.map((ch) => <tr key={ch.name}><td>{ch.name}</td><td className="num">{ch.orders} · {money(ch.total_pence)}</td></tr>)}
+              </tbody></table>
+              <h3>Best sellers</h3>
+              <ol className="rep-top">{rep.top_dishes.map((d) => <li key={d.name}>{d.name} <b>× {d.quantity}</b></li>)}</ol>
+            </div>
+          </div>
+          <p className="muted small">Made by {rep.made_by} · hides itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>
+        </div>
       </section>
     );
   }
@@ -128,18 +181,19 @@ function Takings() {
     <section className="card takings-locked">
       <span className="lock" aria-hidden="true">🔒</span>
       <div className="takings-text">
-        <b>Today's takings are hidden</b>
-        <span className="muted small">Card, cash and online totals need your password.</span>
+        <b>Takings and end-of-day report are hidden</b>
+        <span className="muted small">Card, cash, online and tips totals need your password.</span>
       </div>
       {asking ? (
         <form className="takings-form" onSubmit={show}>
+          <input type="date" value={day} max={todayLocal()} onChange={(e) => setDay(e.target.value)} aria-label="Which day" />
           <input type="password" autoFocus required autoComplete="current-password" placeholder="Your password" value={pw}
             onChange={(e) => setPw(e.target.value)} aria-label="Your password" />
           <button className="btn primary" disabled={busy}>{busy ? "Checking…" : "Show"}</button>
           <button type="button" className="btn ghost" onClick={() => { setAsking(false); setError(""); setPw(""); }}>Cancel</button>
           {error && <span className="error small">{error}</span>}
         </form>
-      ) : <button className="btn ghost" onClick={() => setAsking(true)}>Show takings</button>}
+      ) : <button className="btn ghost" onClick={() => setAsking(true)}>Show takings and end of day</button>}
     </section>
   );
 }

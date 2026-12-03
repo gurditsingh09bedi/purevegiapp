@@ -156,7 +156,8 @@ class Sender:
                   f'border-radius:999px;text-decoration:none;font-weight:700">Open</a></p>') if link else ""
         msg.add_alternative(
             '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1d2a24">'
-            f'<h2 style="color:#0b3d2e">{html.escape(subject)}</h2><p style="font-size:16px">{html.escape(text)}</p>{button}'
+            f'<h2 style="color:#0b3d2e">{html.escape(subject)}</h2>'
+            f'<p style="font-size:16px;white-space:pre-line">{html.escape(text)}</p>{button}'
             '<p style="color:#777;font-size:13px">Pure Vegi · 324 Soho Rd, Handsworth, Birmingham B21 9NA'
             ' · 0121 554 7949</p></div>',
             subtype="html")

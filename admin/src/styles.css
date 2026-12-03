@@ -471,3 +471,37 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .allergen-check > span { font-size: 26px; }
 .allergen-check > div { flex: 1; min-width: 240px; }
 .allergen-check.stale { border-color: #f1cf94; background: #fff8ea; }
+
+/* Receipts (80 mm till paper or A4) */
+.receipt-modal { width: min(460px, 100%); }
+.receipt-paper { font-family: ui-monospace, "Courier New", monospace; font-size: 13px; color: #111; background: #fff; border: 1px dashed #ccc;
+  border-radius: 8px; padding: 14px 12px; max-width: 320px; margin: 0 auto; }
+.rc-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; margin-bottom: 10px; }
+.rc-head b { font-size: 16px; }
+.rc-meta { display: flex; justify-content: space-between; border-top: 1px dashed #999; border-bottom: 1px dashed #999; padding: 6px 0; margin-bottom: 6px; }
+.rc-items { width: 100%; border-collapse: collapse; }
+.rc-items td { padding: 3px 0; vertical-align: top; }
+.rc-items small { display: block; color: #555; padding-left: 14px; }
+.rc-sums { border-top: 1px dashed #999; margin-top: 6px; padding-top: 6px; }
+.rc-sums div { display: flex; justify-content: space-between; }
+.rc-total { font-weight: 800; font-size: 15px; margin: 4px 0; }
+.rc-small, .rc-thanks { text-align: center; margin: 8px 0 0; font-size: 12px; }
+.receipt-email { margin-top: 12px; }
+
+/* End-of-day report */
+.rep-table td { padding: 6px 8px; }
+.rep-total td { font-weight: 800; font-size: 16px; border-top: 2px solid var(--line); }
+.rep-top { margin: 6px 0; padding-left: 20px; }
+.cash-count { margin-top: 14px; padding: 12px; border-radius: 12px; background: #f6f2e6; }
+.cash-diff { font-weight: 800; margin: 6px 0 0; }
+.cash-diff.ok { color: #2c7a4b; }
+.cash-diff.over { color: #8a5a0e; }
+.cash-diff.short { color: #b42318; }
+
+@media print {
+  .receipt-print, .receipt-print *, .report-print, .report-print * { visibility: visible; }
+  .receipt-print { position: fixed; inset: 0 auto auto 0; width: 80mm; }
+  .receipt-print .receipt-paper { border: 0; max-width: none; padding: 0; }
+  .report-print { position: absolute; inset: 0; box-shadow: none; border: 0; }
+  .report-print .b-actions { display: none; }
+}
