@@ -940,3 +940,31 @@ def test_table_open_tab_pay_at_the_end(client):
     track = c.get(f"/orders/{late['id']}", headers={"X-Order-Token": late["view_token"]}).json()
     assert track["status"] == "cancelled"
     assert c.post("/till/orders", headers=owner, json={"pay_later": True, "items": one}).status_code == 400
+
+
+def test_move_the_setup_from_the_test_site_to_the_live_site(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    # The test site has a dish photo and its own settings
+    png = b"\x89PNG\r\n\x1a\n" + b"\x01" * 40
+    url = c.post("/admin/photos", headers=owner, files={"file": ("p.png", png, "image/png")}).json()["url"]
+    menu = c.get("/admin/menu", headers=owner).json()
+    item = menu[0]["items"][0]
+    c.put(f"/admin/items/{item['id']}", headers=owner, json={**item, "image_url": url, "category_id": menu[0]["id"]})
+    c.patch("/admin/settings", headers=owner, json={"legal_name": "Pure Vegi Ltd"})
+    assert c.get("/admin/transfer/export").status_code == 401
+    setup = c.get("/admin/transfer/export", headers=owner).json()
+    assert setup["pure_vegi_setup"] == 1 and setup["photos"] and setup["settings"]["legal_name"] == "Pure Vegi Ltd"
+    n_dishes = sum(len(cat["items"]) for cat in setup["categories"])
+
+    r = c.post("/admin/transfer/import", headers=owner, json=setup)
+    assert r.status_code == 200, r.text
+    assert r.json()["dishes"] == n_dishes and r.json()["photos"] == 1
+    moved = next(i for cat in c.get("/menu").json() for i in cat["items"] if i["name"] == item["name"])
+    assert moved["image_url"].startswith("/photos/") and c.get(moved["image_url"]).content == png
+    # Once a site has orders, importing is refused (it would replace a live menu)
+    at_time(EVENING)
+    c.post("/orders", json={"type": "collection", "customer_name": "A", "customer_phone": "07700900999",
+                            "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
+    assert c.post("/admin/transfer/import", headers=owner, json=setup).status_code == 409
+    assert c.post("/admin/transfer/import", headers=owner, json={"x": 1}).status_code == 422

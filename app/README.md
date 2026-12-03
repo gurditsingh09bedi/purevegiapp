@@ -24,6 +24,40 @@ and use the browser's **Add to Home screen** (it installs like an app).
 
 Push notifications don't work inside Expo Go on Android; test them with a preview build (below).
 
+## Going live in the stores
+
+The app shows the live website (https://purevegi.store), so the website must be live first.
+App ID on both stores: `store.purevegi.app` (it can never change after the first upload).
+
+### Accounts (one-time, in the restaurant's name)
+- **Apple Developer Program**: $99 a year. As a business it needs a D-U-N-S number (free, from Dun & Bradstreet; can take a couple of weeks).
+- **Google Play Console**: $25 once. Register as an **organisation** (also needs the D-U-N-S number):
+  new *personal* accounts must first run a closed test with at least 12 testers for 14 days before going public.
+- **Expo** (free): builds the app in the cloud, so no Mac is needed for the iPhone version.
+
+### Build and send to the stores
+```bash
+cd app
+npm install && npm run setup
+npm install -g eas-cli
+eas login
+eas init                                   # links the project (fills extra.eas.projectId)
+eas build -p android --profile production  # Play Store file (.aab)
+eas build -p ios --profile production      # App Store build (EAS makes the certificates)
+eas submit -p android                      # needs a Play service-account key (EAS explains)
+eas submit -p ios
+```
+Push notifications: `eas credentials` sets up Apple (APNs) and Google (FCM) keys; the server needs nothing more.
+
+### Store listings
+- Privacy policy URL: https://purevegi.store/privacy (both stores)
+- Account deletion: in the app under My account > Delete my account (Apple and Google require this);
+  Google also asks for a web link: https://purevegi.store/account
+- Apple privacy labels / Google data safety: name, email, phone, address, purchase history (to provide the service),
+  no tracking, no ads. Card payments are handled by Stripe.
+- Physical goods (food) are paid with Stripe, not in-app purchase: both stores allow this.
+- Screenshots: phone screenshots of the menu, basket, order tracking and table ordering.
+
 ## Build for the stores (EAS)
 
 One-time:

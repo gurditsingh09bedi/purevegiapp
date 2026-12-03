@@ -10,7 +10,7 @@ from . import models  # noqa: F401  (registers tables)
 from .config import get_config
 from .db import Base, get_engine
 from .realtime import hub, keepalive
-from .routers import admin, auth, dine_in, monitor, orders, public, push, staff
+from .routers import admin, auth, dine_in, monitor, orders, public, push, staff, transfer
 from .security import decode_token
 
 
@@ -113,7 +113,7 @@ app.add_middleware(
     expose_headers=["X-Content-Type-Options", "X-Frame-Options", "Strict-Transport-Security", "Referrer-Policy"],
 )
 
-for r in (public, auth, orders, staff, dine_in, admin, monitor, push):
+for r in (public, auth, orders, staff, dine_in, admin, monitor, push, transfer):
     app.include_router(r.router)
 
 

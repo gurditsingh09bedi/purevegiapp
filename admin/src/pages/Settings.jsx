@@ -6,13 +6,14 @@ import { attempt, Field, Loading, PageHead, Toggle, useLoad } from "../ui.jsx";
 const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const hhmm = (t) => (t || "").slice(0, 5);
 
-export default function Settings() {
+export default function Settings({ user }) {
   const state = useLoad(() => api("/admin/settings"));
   return (
     <>
       <Loading state={state}>{(s) => <SettingsForm initial={s} onSaved={state.reload} />}</Loading>
       <Loading state={state}>{(s) => <LegalDetails initial={s} onSaved={state.reload} />}</Loading>
       <NotifySetup />
+      {user?.role === "owner" && <MoveSetup />}
     </>
   );
 }
@@ -262,5 +263,51 @@ function LegalDetails({ initial, onSaved }) {
       </div>
       <button className="btn primary">Save business details</button>
     </form>
+  );
+}
+
+// Test site -> live site: download the menu (with photos and choices), tables and settings here, then
+// upload the file on the new live site before its first order. Orders, customers and logins are never copied.
+function MoveSetup() {
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    const data = await attempt(() => api("/admin/transfer/export"));
+    if (!data || data === true) return;
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `purevegi-setup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  async function upload(e) {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!window.confirm("Replace this site's menu, tables and settings with the ones in this file? Only do this on the new live site, before the first order.")) return;
+    setBusy(true);
+    try {
+      const data = JSON.parse(await file.text());
+      const r = await attempt(() => api("/admin/transfer/import", { method: "POST", body: data }));
+      if (r && r !== true) await attempt(async () => true, `Done: ${r.dishes} dishes, ${r.photos} photos and ${r.tables} tables copied. Reload the page.`);
+    } catch {
+      await attempt(async () => { throw new Error("That file couldn't be read"); });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card">
+      <h2>Move the set-up to the live site</h2>
+      <p className="muted">1. On the <b>test site</b>: download the set-up (menu with photos and choices, tables, settings).
+        2. On the <b>new live site</b>, before the first order: upload that file. Orders, customers and staff logins are not copied.</p>
+      <div className="b-actions">
+        <button className="btn" onClick={download}>⬇ Download set-up file</button>
+        <label className="btn ghost">
+          {busy ? "Uploading…" : "⬆ Upload set-up file"}
+          <input type="file" accept="application/json,.json" onChange={upload} hidden disabled={busy} />
+        </label>
+      </div>
+    </section>
   );
 }
