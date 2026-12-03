@@ -465,7 +465,7 @@ class TillOrderIn(BaseModel):
 
     items: list[OrderItemIn] = Field(min_length=1, max_length=100)
     # "delivery" = a phone order: the customer's name, phone and address are needed
-    service: str = Field("takeaway", pattern="^(takeaway|eat_in|delivery)$")
+    service: str = Field("takeaway", pattern="^(takeaway|eat_in|delivery|collection)$")
     payment_method: str = Field(pattern="^(card|cash)$")
     customer_name: str = Field("", max_length=120)
     customer_phone: str = Field("", max_length=32)

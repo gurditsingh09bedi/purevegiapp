@@ -876,3 +876,14 @@ def test_phone_delivery_order_finds_customer_by_postcode(client):
     assert c.post("/till/orders", headers=owner, json={**sale, "address": None}).status_code == 400
     far = {**rows[0]["address"], "lat": 51.5, "lng": -0.12}  # London
     assert c.post("/till/orders", headers=owner, json={**sale, "address": far}).status_code == 400
+
+
+def test_phone_collection_order(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    sale = {"service": "collection", "payment_method": "cash", "items": [{"menu_item_id": plain_item(c), "quantity": 1}]}
+    assert c.post("/till/orders", headers=owner, json=sale).status_code == 400  # needs a name and phone
+    r = c.post("/till/orders", headers=owner, json={**sale, "customer_name": "Meena", "customer_phone": "07700 900432"})
+    assert r.status_code == 201, r.text
+    assert r.json()["type"] == "collection" and r.json()["customer_phone"] == "+447700900432"

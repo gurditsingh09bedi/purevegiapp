@@ -359,6 +359,8 @@ def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: 
         notes=data.notes, items=lines, subtotal_pence=subtotal, discount_pence=discount,
         total_pence=subtotal - discount, paid_at=now, delivery_fee_pence=0, tip_pence=0, extra_minutes=0,
     )
+    if data.service == "collection" and not (data.customer_name.strip() and data.customer_phone.strip()):
+        raise OrderError("a phone collection order needs the customer's name and phone number")
     if phone_order:
         # A delivery taken over the phone: card on the card machine, or cash the driver collects.
         if not (data.customer_name.strip() and data.customer_phone.strip() and data.address):

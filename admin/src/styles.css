@@ -522,3 +522,39 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .pd-row input { flex: 1; min-width: 0; }
 .till-sub { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
 .till-basket .seg { grid-template-columns: repeat(3, 1fr); display: grid; }
+
+/* Till on one screen: the menu scrolls on the left, the order panel stays put on the right */
+@media (min-width: 901px) {
+  .till-one { height: calc(100vh - 56px - 48px); grid-template-columns: minmax(0, 1fr) 400px; align-items: stretch; }
+  .till-one .till-menu { overflow-y: auto; padding-right: 4px; }
+  .till-one .till-side { position: static; height: 100%; min-height: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .till-one .till-lines-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+  .till-one .till-lines { max-height: none; overflow: visible; }
+}
+.till-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.till-actions .btn { position: relative; }
+.till-actions .btn.ring { border-color: #e7a33b; background: #fff6e8; }
+.t-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; margin-left: 6px; border-radius: 999px;
+  background: var(--green); color: #fff; font-size: 12px; }
+.t-badge.hot { background: #d97706; }
+.till .seg.seg4 { grid-template-columns: repeat(4, 1fr); }
+.till .seg.seg4 button { padding: 9px 4px; font-size: 13px; }
+.cust-summary { text-align: left; border: 2px dashed #e0b36b; background: #fff8ea; border-radius: 12px; padding: 8px 10px; font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; gap: 2px; }
+.cust-summary.ok { border-style: solid; border-color: #9ccdae; background: var(--ok-bg); }
+.cust-summary span { font-size: 13px; }
+.cust-summary small { color: var(--green-2); font-weight: 800; }
+.till-foot { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.till-inputs { display: flex; flex-direction: column; gap: 6px; }
+.till-inputs input { min-height: 36px; padding: 6px 10px; }
+.till-foot .till-total { border-top: 0; padding-top: 0; }
+.till-why { margin: 0; text-align: center; font-weight: 700; color: #8a5a0e; font-size: 13px; }
+.cust-modal { width: min(560px, 100%); }
+.cust-modal .cust-name { margin-top: 8px; }
+.ok-line { color: #2c7a4b; font-weight: 700; margin: 0; }
+.till-code.modal { width: min(440px, 100%); }
+.till-tables.modal { width: min(560px, 100%); }
+@media (min-width: 901px) {
+  .content:has(.till-one) { padding-top: 16px; padding-bottom: 12px; max-width: none; }
+  .till-one { height: calc(100vh - 56px - 16px - 12px - 2px); }
+}

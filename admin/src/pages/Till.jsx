@@ -14,7 +14,8 @@ export default function Till() {
   const [lines, setLines] = useState([]); // {key, item, options, quantity}
   const [service, setService] = useState("takeaway");
   const [name, setName] = useState("");
-  const [drop, setDrop] = useState(null); // phone delivery: {phone, line1, line2, postcode, notes, lat, lng, fee, miles}
+  const [drop, setDrop] = useState(null); // phone orders: {phone, line1, line2, postcode, notes, lat, lng, fee, miles}
+  const [panel, setPanel] = useState(null); // "customer" | "code" | "tables": pop-ups so the till fits one screen
   const [note, setNote] = useState("");
   const [picking, setPicking] = useState(null); // item being customised
   const [paying, setPaying] = useState(null); // "card" | "cash"
@@ -77,6 +78,7 @@ export default function Till() {
         items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         service, payment_method: method, customer_name: name.trim(), notes: note.trim(),
         cash_given_pence: method === "cash" ? cashGiven : null,
+        ...(service === "collection" ? { customer_phone: drop.phone.trim() } : {}),
         ...(isDelivery ? {
           customer_phone: drop.phone.trim(),
           address: { line1: drop.line1.trim(), line2: (drop.line2 || "").trim(), postcode: drop.postcode, lat: drop.lat, lng: drop.lng, notes: (drop.notes || "").trim() },
@@ -102,7 +104,7 @@ export default function Till() {
   async function codePaid(method) {
     const o = await attempt(() => api(`/till/pay-code/${codeOrder.pay_code}/paid`, { method: "POST", body: { payment_method: method } }),
       `Table ${codeOrder.table_number} paid by ${method}: order sent to the kitchen`);
-    if (o) { setCodeOrder(null); setCodePaying(null); waiting.reload(); tables.reload(); if (o !== true) setReceipt(o); }
+    if (o) { setCodeOrder(null); setCodePaying(null); setPanel(null); waiting.reload(); tables.reload(); if (o !== true) setReceipt(o); }
   }
 
   async function tablePaid(t, method) {
@@ -111,8 +113,18 @@ export default function Till() {
     if (ok) tables.reload();
   }
 
+  const phoneOrder = service === "delivery" || service === "collection";
+  const isCollection = service === "collection";
+  const customerReady = !phoneOrder || (name.trim() && drop?.phone?.trim() && (isCollection || deliveryReady));
+  const why = !lines.length ? "Tap dishes to add them"
+    : !customerReady ? (isDelivery && drop?.line1 && drop?.fee === undefined ? "Check the delivery postcode (Customer details)" : "Add the customer's details")
+    : "";
+  const waitingCount = (waiting.data || []).length;
+  const tablesCount = (tables.data || []).length;
+  const asked = (tables.data || []).some((t) => t.pay_at_till);
+
   return (
-    <div className="till">
+    <div className="till till-one">
       <section className="till-menu">
         <nav className="till-cats" aria-label="Menu categories">
           {cats.map((c) => (
@@ -131,13 +143,29 @@ export default function Till() {
         </div>
       </section>
 
-      <aside className="till-side">
-        <div className="card till-basket">
-          <div className="seg" role="radiogroup" aria-label="Takeaway or eat in">
-            {[["takeaway", "Takeaway"], ["eat_in", "Eat in"], ["delivery", "📞 Delivery"]].map(([k, label]) => (
-              <button key={k} role="radio" aria-checked={service === k} className={service === k ? "on" : ""} onClick={() => setService(k)}>{label}</button>
-            ))}
-          </div>
+      <aside className="till-side card">
+        <div className="till-actions">
+          <button className="btn ghost" onClick={() => setPanel("code")}>🔢 Table pay code{waitingCount > 0 && <span className="t-badge">{waitingCount}</span>}</button>
+          <button className={`btn ghost ${asked ? "ring" : ""}`} onClick={() => setPanel("tables")}>🍽 Tables{tablesCount > 0 && <span className={`t-badge ${asked ? "hot" : ""}`}>{tablesCount}</span>}</button>
+        </div>
+        <div className="seg seg4" role="radiogroup" aria-label="Order type">
+          {[["takeaway", "Takeaway"], ["eat_in", "Eat in"], ["collection", "📞 Collect"], ["delivery", "📞 Delivery"]].map(([k, label]) => (
+            <button key={k} role="radio" aria-checked={service === k} className={service === k ? "on" : ""}
+              onClick={() => { setService(k); if ((k === "delivery" || k === "collection") && !(drop?.phone)) setPanel("customer"); }}>{label}</button>
+          ))}
+        </div>
+        {phoneOrder && (
+          <button className={`cust-summary ${customerReady ? "ok" : ""}`} onClick={() => setPanel("customer")}>
+            {name.trim() && drop?.phone ? (
+              <>
+                <b>{name} · {drop.phone}</b>
+                {isDelivery && <span>{drop.line1 ? `${drop.line1}, ${drop.postcode || ""}` : "No address yet"}{drop.fee !== undefined ? ` · ${drop.miles} mi · ${drop.fee ? money(drop.fee) : "free delivery"}` : " · postcode not checked"}</span>}
+                <small>Change</small>
+              </>
+            ) : <b>➕ Customer details ({isDelivery ? "find by postcode" : "name and phone"})</b>}
+          </button>
+        )}
+        <div className="till-lines-wrap">
           {lines.length === 0 ? <p className="muted">Tap dishes to add them.</p> : (
             <ul className="till-lines">
               {lines.map((l) => (
@@ -161,63 +189,97 @@ export default function Till() {
               ))}
             </ul>
           )}
-          {isDelivery && <PhoneDelivery drop={drop} setDrop={setDrop} name={name} setName={setName} />}
-          <input placeholder={isDelivery ? "Customer name" : "Name (optional)"} value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />
-          <input placeholder="Note for the whole order (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the whole order" />
+        </div>
+        <div className="till-foot">
+          <div className="till-inputs">
+            {!phoneOrder && <input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />}
+            <input placeholder="Note for the whole order" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the whole order" />
+          </div>
           {isDelivery && drop?.fee !== undefined && <div className="till-sub"><span>Delivery ({drop.miles} miles)</span><span>{drop.fee ? money(drop.fee) : "Free"}</span></div>}
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>
-          {isDelivery && !deliveryReady && lines.length > 0 && <p className="muted small">Find the customer or type their name, phone and address, then check the postcode.</p>}
           <div className="till-pay">
-            <button className="btn primary big" disabled={!lines.length || !deliveryReady} onClick={() => setPaying("card")}>💳 Card{isDelivery ? " (phone)" : ""}</button>
-            {isDelivery ? (
-              <button className="btn primary big" disabled={!lines.length || !deliveryReady} onClick={() => complete("cash", null)}>💷 Cash on delivery</button>
-            ) : <button className="btn primary big" disabled={!lines.length} onClick={() => setPaying("cash")}>💷 Cash</button>}
+            <button className="btn primary big" disabled={!!why} onClick={() => setPaying("card")}>💳 Card{phoneOrder ? " (phone)" : ""}</button>
+            {phoneOrder ? (
+              <button className="btn primary big" disabled={!!why} onClick={() => complete("cash", null)}>💷 Cash on {isDelivery ? "delivery" : "collection"}</button>
+            ) : <button className="btn primary big" disabled={!!why} onClick={() => setPaying("cash")}>💷 Cash</button>}
           </div>
-          {lines.length > 0 && <button className="btn ghost small" onClick={() => setLines([])}>Clear</button>}
-        </div>
-
-        <div className="card till-code">
-          <h2>Table pay code</h2>
-          <form className="row-form" onSubmit={findCode}>
-            <input autoFocus inputMode="numeric" placeholder="4-digit code or scan QR" value={code}
-              onChange={(e) => setCode(e.target.value)} aria-label="Pay code" />
-            <button className="btn primary" disabled={code.replace(/\D/g, "").length < 4}>Find</button>
-          </form>
-          <Keypad onKey={(k) => setCode((c) => (k === "C" ? "" : k === "⌫" ? c.slice(0, -1) : (c + k).slice(0, 4)))} done={() => findCode()} />
-          {(waiting.data || []).length > 0 && (
-            <ul className="till-waiting">
-              {waiting.data.map((o) => (
-                <li key={o.id}>
-                  <button className="chip" onClick={() => setCodeOrder(o)}>
-                    <b>{o.pay_code}</b> · Table {o.table_number} · {money(o.total_pence)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="card till-tables">
-          <h2>Tables to pay</h2>
-          {!tables.data?.length ? <p className="muted">No open tables.</p> : tables.data.map((t) => (
-            <div key={t.table_session_id} className={`till-table ${t.pay_at_till ? "asked" : ""}`}>
-              <div>
-                <b>Table {t.table_number}</b> · {money(t.due_pence)}
-                {t.pay_at_till && <div className="asked-tag">🔔 Wants to pay at the till</div>}
-                {t.due_pence === 0 && <div className="muted small">All paid · eating</div>}
-              </div>
-              <div className="b-actions">
-                {t.due_pence > 0 ? (
-                  <>
-                    <button className="btn ghost small" onClick={() => tablePaid(t, "card")}>Card paid</button>
-                    <button className="btn ghost small" onClick={() => tablePaid(t, "cash")}>Cash paid</button>
-                  </>
-                ) : <button className="btn ghost small" onClick={() => tablePaid(t, "closed")}>Guests left · free table</button>}
-              </div>
-            </div>
-          ))}
+          {why && lines.length > 0 && <p className="till-why">{why}</p>}
+          {lines.length > 0 && <button className="btn ghost small" onClick={() => setLines([])}>Clear order</button>}
         </div>
       </aside>
+
+      {panel === "customer" && (
+        <div className="modal-back" onClick={() => setPanel(null)}>
+          <div className="modal cust-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{isDelivery ? "📞 Delivery: customer details" : "📞 Collection: customer details"}</h2>
+            {isDelivery ? <PhoneDelivery drop={drop} setDrop={setDrop} name={name} setName={setName} /> : (
+              <div className="pd-fields">
+                <input placeholder="Customer name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+                <input placeholder="Phone number" type="tel" value={drop?.phone || ""} onChange={(e) => setDrop({ ...(drop || {}), phone: e.target.value })} />
+              </div>
+            )}
+            {isDelivery && <input className="cust-name" placeholder="Customer name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />}
+            <div className="modal-actions">
+              <button className="btn primary" onClick={() => setPanel(null)}>{customerReady ? "Done" : "Close"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {panel === "code" && !codeOrder && (
+        <div className="modal-back" onClick={() => setPanel(null)}>
+          <div className="modal till-code" onClick={(e) => e.stopPropagation()}>
+            <h2>🔢 Table pay code</h2>
+            <form className="row-form" onSubmit={findCode}>
+              <input autoFocus inputMode="numeric" placeholder="4-digit code or scan QR" value={code}
+                onChange={(e) => setCode(e.target.value)} aria-label="Pay code" />
+              <button className="btn primary" disabled={code.replace(/\D/g, "").length < 4}>Find</button>
+            </form>
+            <Keypad onKey={(k) => setCode((c) => (k === "C" ? "" : k === "⌫" ? c.slice(0, -1) : (c + k).slice(0, 4)))} done={() => findCode()} />
+            {waitingCount > 0 && (
+              <>
+                <p className="muted small">Waiting to pay at the till:</p>
+                <ul className="till-waiting">
+                  {waiting.data.map((o) => (
+                    <li key={o.id}>
+                      <button className="chip" onClick={() => setCodeOrder(o)}>
+                        <b>{o.pay_code}</b> · Table {o.table_number} · {money(o.total_pence)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="modal-actions"><button className="btn ghost" onClick={() => setPanel(null)}>Close</button></div>
+          </div>
+        </div>
+      )}
+
+      {panel === "tables" && (
+        <div className="modal-back" onClick={() => setPanel(null)}>
+          <div className="modal till-tables" onClick={(e) => e.stopPropagation()}>
+            <h2>🍽 Tables to pay</h2>
+            {!tables.data?.length ? <p className="muted">No open tables.</p> : tables.data.map((t) => (
+              <div key={t.table_session_id} className={`till-table ${t.pay_at_till ? "asked" : ""}`}>
+                <div>
+                  <b>Table {t.table_number}</b> · {money(t.due_pence)}
+                  {t.pay_at_till && <div className="asked-tag">🔔 Wants to pay at the till</div>}
+                  {t.due_pence === 0 && <div className="muted small">All paid · eating</div>}
+                </div>
+                <div className="b-actions">
+                  {t.due_pence > 0 ? (
+                    <>
+                      <button className="btn ghost small" onClick={() => tablePaid(t, "card")}>Card paid</button>
+                      <button className="btn ghost small" onClick={() => tablePaid(t, "cash")}>Cash paid</button>
+                    </>
+                  ) : <button className="btn ghost small" onClick={() => tablePaid(t, "closed")}>Guests left · free table</button>}
+                </div>
+              </div>
+            ))}
+            <div className="modal-actions"><button className="btn ghost" onClick={() => setPanel(null)}>Close</button></div>
+          </div>
+        </div>
+      )}
 
       {codeOrder && !codePaying && (
         <div className="modal-back" onClick={() => setCodeOrder(null)}>
@@ -427,7 +489,7 @@ function PhoneDelivery({ drop, setDrop, name, setName }) {
   const [house, setHouse] = useState("");
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setDrop({ ...d, [k]: e.target.value, ...(k === "postcode" ? { fee: undefined } : {}) });
+  const set = (k) => (e) => setDrop({ ...d, [k]: e.target.value, ...(k === "postcode" ? { fee: undefined, problem: null } : {}) });
 
   async function find(e) {
     e?.preventDefault();
@@ -436,16 +498,23 @@ function PhoneDelivery({ drop, setDrop, name, setName }) {
     const r = await attempt(() => api("/till/customers", { query: { postcode: pc, house } }));
     setBusy(false);
     if (r && r !== true) setRows(r);
-    if (r && r !== true && r.length === 0) setDrop({ ...d, postcode: pc.toUpperCase(), line1: house ? `${house} ` : d.line1 || "", fee: undefined });
+    if (r && r !== true && r.length === 0) {
+      const next = { ...d, postcode: pc.toUpperCase(), line1: d.line1 || (house ? `${house} ` : ""), fee: undefined };
+      setDrop(next);
+      check(next); // works out the fee straight away, or says it's outside the delivery area
+    }
   }
 
   async function check(next) {
     const x = next || d;
     const where = await attempt(() => lookupPostcode(x.postcode || ""));
     if (!where || where === true) return;
-    const q = await attempt(() => api("/delivery/quote", { method: "POST", body: { lat: where.lat, lng: where.lng } }));
-    if (!q || q === true) { setDrop({ ...x, ...where, fee: undefined }); return; }
-    setDrop({ ...x, ...where, fee: q.fee_pence, miles: q.distance_miles });
+    try {
+      const q = await api("/delivery/quote", { method: "POST", body: { lat: where.lat, lng: where.lng } });
+      setDrop({ ...x, ...where, fee: q.fee_pence, miles: q.distance_miles, problem: null });
+    } catch (err) {
+      setDrop({ ...x, ...where, fee: undefined, problem: `Can't deliver there: ${err.message}` });
+    }
   }
 
   function pick(c) {
@@ -491,7 +560,9 @@ function PhoneDelivery({ drop, setDrop, name, setName }) {
           <button type="button" className="btn ghost small" onClick={() => check()} disabled={!(d.postcode || "").trim()}>Check postcode</button>
         </div>
         <input placeholder="Notes for the driver (optional)" value={d.notes || ""} onChange={set("notes")} aria-label="Driver notes" />
-        {d.fee === undefined && (d.postcode || "").trim() && <p className="muted small">Tap "Check postcode" to work out the delivery fee.</p>}
+        {d.problem && <p className="error small">{d.problem}</p>}
+        {!d.problem && d.fee === undefined && (d.postcode || "").trim() && <p className="muted small">Tap "Check postcode" to work out the delivery fee.</p>}
+        {d.fee !== undefined && <p className="ok-line small">✅ We deliver there: {d.miles} miles, {d.fee ? `fee ${money(d.fee)}` : "free delivery"}</p>}
       </div>
     </div>
   );
