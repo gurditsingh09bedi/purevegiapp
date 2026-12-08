@@ -45,16 +45,6 @@
       <div class="pv-splash-heart"><img src="/logo-heart.png" alt="" /><i></i><i></i></div>
       <p class="pv-splash-word">Thinking vegi? <b>Think Pure Vegi.</b></p>
     </div>
-    <script>
-      (function () {
-        var app = /PureVegiApp/.test(navigator.userAgent) || (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone;
-        var boot = document.getElementById("boot-loader");
-        if (!app || !boot) return;
-        boot.classList.add("pv-splash");
-        boot.innerHTML = document.getElementById("pv-splash-tpl").innerHTML;
-        boot.dataset.until = String(Date.now() + 1500); // let the animation play
-      })();
-    </script>
     <style>
       .pv-splash { background: radial-gradient(circle at 50% 45%, #0b5a48, #023e32 60%, #01261f); color: #f6f1e4; }
       .pv-splash-heart { position: relative; width: 190px; height: 190px; display: grid; place-items: center; }
@@ -68,23 +58,7 @@
       @keyframes pv-rise { from { opacity: 0; transform: translateY(12px); } }
       @media (prefers-reduced-motion: reduce) { .pv-splash-heart img, .pv-splash-heart i, .pv-splash-word { animation: none; } }
     </style>
-    <script>
-      // Safety net: if the site hasn't appeared after 12 seconds (server asleep, or a script error),
-      // say so and offer a retry instead of spinning forever. Any script error is shown too.
-      (function () {
-        var errs = [];
-        window.addEventListener("error", function (e) { errs.push(e.message || String(e)); });
-        window.addEventListener("unhandledrejection", function (e) { errs.push(String((e.reason && e.reason.message) || e.reason)); });
-        setTimeout(function () {
-          var boot = document.getElementById("boot-loader");
-          if (!boot || boot.classList.contains("gone")) return;
-          var p = boot.querySelector("p") || boot.appendChild(document.createElement("p"));
-          p.innerHTML = "This is taking longer than usual. <button onclick=\"location.reload()\" style=\"margin-left:8px;padding:8px 14px;border-radius:999px;border:0;background:#023e32;color:#fff;font:inherit;cursor:pointer\">Try again</button>"
-            + (errs.length ? "<br><small style=\"font-weight:400;opacity:.7\">" + errs.slice(0, 2).join(" · ").replace(/</g, "&lt;") + "</small>" : "");
-          if (document.getElementById("root").children.length) boot.classList.add("gone"); // the page did load: just uncover it
-        }, 12000);
-      })();
-    </script>
+    <script src="/boot.js"></script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

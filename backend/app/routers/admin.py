@@ -35,7 +35,7 @@ from ..schemas import (
 from ..security import hash_password, table_token
 from ..services.notify import Sender
 from ..services.settings_store import save_settings
-from .orders import order_out
+from .orders import order_out, with_details
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 
@@ -400,21 +400,10 @@ def delete_table(table_id: int, db: Session = Depends(get_db)):
 @router.get("/orders", response_model=list[OrderOut])
 def list_orders(status: Status | None = None, limit: int = 100, db: Session = Depends(get_db),
                 s: RestaurantSettings = Depends(settings)):
-    q = select(Order).order_by(Order.id.desc()).limit(min(limit, 500))
+    q = select(Order).options(*with_details()).order_by(Order.id.desc()).limit(min(limit, 500))
     if status:
         q = q.where(Order.status == status)
     return [order_out(o, s) for o in db.scalars(q).all()]
-
-
-@router.get("/reports/sales")
-def sales_report(start: datetime, end: datetime, db: Session = Depends(get_db)):
-    """Paid sales between two times, by order type (pence)."""
-    rows = db.execute(
-        select(Order.type, func.count(Order.id), func.sum(Order.total_pence), func.sum(Order.tip_pence))
-        .where(Order.paid_at >= start, Order.paid_at < end, Order.status.not_in([Status.REJECTED, Status.CANCELLED]))
-        .group_by(Order.type)
-    ).all()
-    return [{"type": t.value, "orders": n, "total_pence": total or 0, "tips_pence": tips or 0} for t, n, total, tips in rows]
 
 
 @router.post("/reports/payments")
@@ -461,7 +450,8 @@ def end_of_day(body: DayReportIn, request: Request, db: Session = Depends(get_db
     tz = ZoneInfo(s.timezone)
     start = datetime.combine(body.day, dtime(0), tz)
     end = start + timedelta(days=1)
-    orders = db.scalars(select(Order).where(Order.paid_at >= start, Order.paid_at < end).order_by(Order.paid_at)).all()
+    orders = db.scalars(select(Order).options(*with_details()).where(Order.paid_at >= start, Order.paid_at < end)
+                        .order_by(Order.paid_at)).all()
     good = [o for o in orders if o.status not in (Status.REJECTED, Status.CANCELLED)]
     refunded = [o for o in orders if o.status in (Status.REJECTED, Status.CANCELLED)]
 

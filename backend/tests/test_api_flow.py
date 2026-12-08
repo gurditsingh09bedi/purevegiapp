@@ -524,6 +524,8 @@ def test_security_basics(client):
     assert codes[0] == 401 and codes[-1] == 429
     r = c.get("/menu")
     assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
+    # The old sales report (takings without the second password) is gone
+    assert c.get("/admin/reports/sales", headers=owner).status_code == 404
 
 
 def test_security_monitor_is_developer_only(client, monkeypatch):

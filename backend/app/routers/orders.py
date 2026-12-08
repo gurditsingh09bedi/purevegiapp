@@ -26,6 +26,16 @@ log = logging.getLogger(__name__)
 router = APIRouter(tags=["orders"])
 
 
+def with_details():
+    """Load an order list's dishes, timeline and table in a few queries instead of three per order."""
+    from sqlalchemy.orm import selectinload
+
+    from ..models import TableSession
+
+    return (selectinload(Order.items), selectinload(Order.events),
+            selectinload(Order.table_session).selectinload(TableSession.table))
+
+
 def order_out(order: Order, s: RestaurantSettings) -> OrderOut:
     out = OrderOut.model_validate(order)
     out.ready_at = svc.ready_time(order, s)
@@ -287,5 +297,6 @@ def cancel_order(
 
 @router.get("/me/orders", response_model=list[OrderOut])
 def my_orders(db: Session = Depends(get_db), user: User = Depends(current_user), s: RestaurantSettings = Depends(settings)):
-    rows = db.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.id.desc()).limit(50)).all()
+    q = select(Order).options(*with_details()).where(Order.user_id == user.id)
+    rows = db.scalars(q.order_by(Order.id.desc()).limit(50)).all()
     return [order_out(o, s) for o in rows]

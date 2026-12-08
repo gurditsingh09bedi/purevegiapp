@@ -28,7 +28,7 @@ from ..schemas import (
 )
 from ..services import orders as svc
 from ..services.settings_store import save_settings
-from .orders import order_out
+from .orders import order_out, with_details
 
 router = APIRouter(tags=["staff"])
 
@@ -179,7 +179,8 @@ def till_table_list(db: Session = Depends(get_db), _: User = Depends(kitchen_sta
 def waiting_for_approval(db: Session = Depends(get_db), _: User = Depends(kitchen_staff),
                          s: RestaurantSettings = Depends(settings)):
     """Table orders to be paid at the end of the meal: the cashier checks each one before it goes to the kitchen."""
-    rows = db.scalars(select(Order).where(Order.status == Status.PENDING_PAYMENT, Order.bill_later.is_(True))
+    rows = db.scalars(select(Order).options(*with_details())
+                      .where(Order.status == Status.PENDING_PAYMENT, Order.bill_later.is_(True))
                       .order_by(Order.id)).all()
     return [order_out(o, s) for o in rows]
 
@@ -222,7 +223,10 @@ def find_delivery_customers(postcode: str = "", house: str = "", phone: str = ""
     if len(pc) < 3 and not want_phone:
         raise HTTPException(422, "type at least the first part of the postcode, or a phone number")
     house_l = house.strip().lower()
-    q = select(Order).where(Order.type == OrderType.DELIVERY, Order.address.is_not(None)).order_by(Order.id.desc()).limit(5000)
+    from sqlalchemy.orm import selectinload
+
+    q = (select(Order).options(selectinload(Order.items)).where(Order.type == OrderType.DELIVERY, Order.address.is_not(None))
+         .order_by(Order.id.desc()).limit(5000))
     found: dict[tuple[str, str], dict] = {}
     for o in db.scalars(q):
         a = o.address or {}
@@ -257,7 +261,8 @@ def find_delivery_customers(postcode: str = "", house: str = "", phone: str = ""
 def waiting_to_pay(db: Session = Depends(get_db), _: User = Depends(kitchen_staff), s: RestaurantSettings = Depends(settings),
                    at=Depends(now)):
     """Table orders whose guests chose "pay at the till" and haven't paid yet (last 3 hours)."""
-    rows = db.scalars(select(Order).where(Order.status == Status.PENDING_PAYMENT, Order.pay_code.is_not(None),
+    rows = db.scalars(select(Order).options(*with_details())
+                      .where(Order.status == Status.PENDING_PAYMENT, Order.pay_code.is_not(None),
                                           Order.created_at >= at - timedelta(hours=3)).order_by(Order.id.desc())).all()
     return [_with_code(o, s) for o in rows]
 
@@ -316,7 +321,7 @@ def open_tables(db: Session = Depends(get_db), _: User = Depends(kitchen_staff))
 def driver_orders(db: Session = Depends(get_db), user: User = Depends(drivers), s=Depends(settings)):
     """Ready deliveries waiting for a driver, plus this driver's current ones, in slot order."""
     rows = db.scalars(
-        select(Order)
+        select(Order).options(*with_details())
         .where(
             Order.type == OrderType.DELIVERY,
             ((Order.status == Status.READY) & Order.driver_id.is_(None))

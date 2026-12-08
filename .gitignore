@@ -10,3 +10,4 @@ node_modules/
 backend/build/
 *.egg-info/
 _to_delete/
+*.tar
