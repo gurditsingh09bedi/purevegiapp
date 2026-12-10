@@ -18,6 +18,8 @@ dependencies = [
     "cryptography>=42",
     "stripe>=10.0",
     "python-multipart>=0.0.9",
+    "httpx>=0.27",  # push notifications, SMS and postcode checks
+    "tzdata",  # UK opening hours on servers without time-zone files
 ]
 
 [project.optional-dependencies]
