@@ -267,12 +267,21 @@ export function PayStep({ order }) {
         const stripe = Stripe(STRIPE_PK);
         const elements = stripe.elements({ clientSecret: p.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#023E32" } } });
         stripeRef.current = { stripe, elements };
-        setState({ amount: p.amount_pence });
-        setTimeout(() => elements.create("payment").mount(mount.current), 0);
+        setState({ amount: p.amount_pence, stripe: true }); // the card form is mounted once its box is on the page (below)
       })
       .catch((e) => live && setState({ error: e.message }));
     return () => { live = false; };
   }, [order.id]);
+
+  // Mount Stripe's card form after React has drawn its box (mounting earlier finds no box and Stripe shows nothing).
+  useEffect(() => {
+    const s = stripeRef.current;
+    if (!state.stripe || !s || s.mounted || !mount.current) return;
+    const el = s.elements.create("payment");
+    el.on("ready", () => setState((st) => ({ ...st, ready: true })));
+    el.mount(mount.current);
+    s.mounted = true;
+  }, [state.stripe]);
 
   async function payReal() {
     setPaying(true);
@@ -311,7 +320,7 @@ export function PayStep({ order }) {
       {!state.dev && !state.loading && !state.error?.startsWith("Card payments") && (
         <div className="panel">
           <div ref={mount} className="stripe-mount" />
-          <button className="btn primary wide big" onClick={payReal} disabled={paying || !stripeRef.current}>{paying ? "Paying…" : `Pay ${money(order.total_pence)}`}</button>
+          <button className="btn primary wide big" onClick={payReal} disabled={paying || !state.ready}>{paying ? "Paying…" : `Pay ${money(order.total_pence)}`}</button>
         </div>
       )}
       {state.error && <p className="error" role="alert">{state.error}</p>}

@@ -131,6 +131,14 @@ function TableBill({ token, number }) {
   }).catch(() => setBill(null));
   useEffect(() => { load(); const i = setInterval(load, 10000); return () => clearInterval(i); }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Mount Stripe's card form after React has drawn its box (mounting earlier finds no box and Stripe shows nothing).
+  useEffect(() => {
+    const s = stripeRef.current;
+    if (!state.stripe || !s || s.mounted || !mount.current) return;
+    s.elements.create("payment").mount(mount.current);
+    s.mounted = true;
+  }, [state.stripe]);
+
   if (state.done) {
     return (
       <section className="panel table-bill done" role="status">
@@ -156,8 +164,7 @@ function TableBill({ token, number }) {
       const stripe = Stripe(STRIPE_PK);
       const elements = stripe.elements({ clientSecret: p.client_secret, appearance: { theme: "stripe", variables: { colorPrimary: "#023E32" } } });
       stripeRef.current = { stripe, elements };
-      setState({ stripe: true });
-      setTimeout(() => elements.create("payment").mount(mount.current), 0);
+      setState({ stripe: true }); // the card form is mounted once its box is on the page (below)
     } catch (e) {
       setState({ error: e.message });
     }
