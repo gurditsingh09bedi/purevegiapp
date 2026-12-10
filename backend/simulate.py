@@ -29,6 +29,8 @@ FLOWS = [
     # --- Payments ---------------------------------------------------------------------------------
     ("test_stripe_webhook_checks_the_amount_and_refunds_late_payments", "2. Payments (Stripe)",
      "Webhook: signature, amount and currency checked; late payments refunded"),
+    ("test_stripe_webhook_with_a_real_signature", "2. Payments (Stripe)",
+     "Real Stripe signature accepted, fake one refused"),
     # --- Till -------------------------------------------------------------------------------------
     ("test_till_sale_card_or_cash_goes_to_kitchen", "3. Till (counter)", "Counter sale by card or cash goes to the kitchen"),
     ("test_till_note_per_dish_reaches_kitchen", "3. Till (counter)", "Per-dish notes reach the kitchen"),

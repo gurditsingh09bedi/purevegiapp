@@ -793,6 +793,29 @@ def test_stripe_webhook_checks_the_amount_and_refunds_late_payments(client, monk
     s.close()
 
 
+def test_stripe_webhook_with_a_real_signature(client, monkeypatch):
+    """The real check, not a stand-in: Stripe signs the message with the signing secret."""
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    from app import config
+
+    monkeypatch.setenv("PV_STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
+    config.get_config.cache_clear()
+    body = json.dumps({"id": "evt_1", "object": "event", "type": "payment_intent.succeeded",
+                       "data": {"object": {"id": "pi_unknown", "object": "payment_intent", "amount_received": 100,
+                                           "currency": "gbp", "metadata": {}}}})
+    t = int(time.time())
+    good = hmac.new(b"whsec_test_secret", f"{t}.{body}".encode(), hashlib.sha256).hexdigest()
+    headers = {"Content-Type": "application/json"}
+    r = client.post("/payments/stripe-webhook", content=body, headers={**headers, "Stripe-Signature": f"t={t},v1={good}"})
+    assert r.status_code == 200, r.text
+    r = client.post("/payments/stripe-webhook", content=body, headers={**headers, "Stripe-Signature": f"t={t},v1={'0' * 64}"})
+    assert r.status_code == 400  # a fake "it's paid" message is refused
+
+
 def test_legal_details_allergen_check_and_deleting_an_account(client):
     c = client
     owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")

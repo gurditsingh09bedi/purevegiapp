@@ -3,6 +3,8 @@ PaymentIntent with Stripe, and Stripe's webhook tells us it succeeded."""
 
 from __future__ import annotations
 
+import json
+
 import stripe
 
 from ..config import AppConfig
@@ -54,8 +56,12 @@ def create_table_intent(session, amount_pence: int, cfg: AppConfig) -> dict:
 def parse_webhook(payload: bytes, signature: str, cfg: AppConfig):
     if not cfg.stripe_webhook_secret:
         raise PaymentsNotConfigured("webhook secret missing")
-    # .strip(): a space or new line copied along with the secret would make every check fail
-    return stripe.Webhook.construct_event(payload, signature, cfg.stripe_webhook_secret.strip())
+    # Check Stripe's signature (a fake "it's paid" message fails here), then read the event as plain JSON.
+    # Plain JSON, not Stripe's event object: newer Stripe libraries' objects have no .get(), which crashed (500).
+    # .strip(): a space or new line copied along with the secret would make every check fail.
+    stripe.WebhookSignature.verify_header(payload.decode("utf-8"), signature, cfg.stripe_webhook_secret.strip(),
+                                          stripe.Webhook.DEFAULT_TOLERANCE)
+    return json.loads(payload)
 
 
 def refund_intent(intent_id: str, cfg: AppConfig, key: str) -> str | None:
