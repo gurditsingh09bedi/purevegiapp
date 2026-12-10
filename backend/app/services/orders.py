@@ -560,7 +560,7 @@ def _announce(db, outbox: Outbox, order: Order, settings: RestaurantSettings) ->
         reason=order.reject_reason,
     )
     if msg:
-        notify.queue(db, order, msg)
+        notify.queue(db, order, msg, kind=f"status:{order.status.value}")
     _broadcast(outbox, order, settings)
 
 

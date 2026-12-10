@@ -199,6 +199,15 @@ class Sender:
         return True
 
 
+# Order updates by email/SMS: only the ones a customer needs in their inbox. Every other step
+# (accepted, cooking, ready, on the way...) shows live on the order page and as a push notification.
+ORDER_EMAIL_KINDS = {"status:placed", "status:rejected", "status:cancelled", "delay", "review_prompt"}
+
+
+def _wants_email(n: Notification) -> bool:
+    return not n.order_id or n.kind in ORDER_EMAIL_KINDS
+
+
 def send_due(db: Session, sender: Sender, now: datetime | None = None, limit: int = 200) -> int:
     """Send every unsent notification whose time has come. Returns how many were sent."""
     now = now or utcnow()
@@ -238,13 +247,18 @@ def send_due(db: Session, sender: Sender, now: datetime | None = None, limit: in
                 db.delete(sub)
             pushed = pushed or bool(ok)
 
-        # 3. Email, when we have an address.
+        # 3. Email, when we have an address: one "thank you" per order, plus anything that changes their plans.
         email = (booking.email if booking else order.customer_email if order else None) or (user.email if user else None)
-        if email:
-            sender.email(email, n.title, n.body, n.link or (f"{site}{path}" if site and order else None))
+        if email and _wants_email(n):
+            if n.kind == "status:placed" and order:
+                sender.email(email, f"Thanks for your order #{order.id}",
+                             f"{n.body}\n\nFollow every step live (accepted, cooking, ready) on your order page:",
+                             f"{site}{path}" if site else None)
+            else:
+                sender.email(email, n.title, n.body, n.link or (f"{site}{path}" if site and order else None))
 
-        # 4. SMS: bookings always (the text has the details); orders only if no push got through.
-        phone = booking.phone if booking else (order.customer_phone if order and not pushed else None)
+        # 4. SMS: bookings always (the text has the details); orders only the important ones, and only if no push got through.
+        phone = booking.phone if booking else (order.customer_phone if order and not pushed and _wants_email(n) else None)
         if phone:
             sender.sms(phone, f"{n.title}: {n.body}" + (f" {n.link}" if n.link else ""))
         n.sent_at = now

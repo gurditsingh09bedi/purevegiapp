@@ -25,6 +25,8 @@ FLOWS = [
     ("test_sauces_up_to_two_on_wraps", "1. Online orders", "Menu choices: max 2 sauces on wraps"),
     ("test_leaflet_menu_sizes_toppings_and_meal_upgrade", "1. Online orders", "Sizes, toppings and meal upgrades priced right"),
     ("test_offer_once_per_customer_counts_paid_orders_only", "1. Online orders", "Offers: once per customer, paid orders only"),
+    ("test_one_thank_you_email_per_order_steps_live_on_the_page", "1. Online orders",
+     "One 'thanks for your order' email; every other step live on the page and by push"),
     ("test_busy_meter_special_and_reviews", "1. Online orders", "Busy meter, today's special and reviews"),
     # --- Payments ---------------------------------------------------------------------------------
     ("test_stripe_webhook_checks_the_amount_and_refunds_late_payments", "2. Payments (Stripe)",

@@ -903,6 +903,54 @@ def test_phone_delivery_order_finds_customer_by_postcode(client):
     assert c.post("/till/orders", headers=owner, json={**sale, "address": far}).status_code == 400
 
 
+def test_one_thank_you_email_per_order_steps_live_on_the_page(client):
+    """Accepted, cooking, ready, collected show live and as push; the inbox gets one "thanks for your order"."""
+    import typing as _t
+
+    from app import db
+    from app.config import AppConfig
+    from app.services import notify
+
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    r = c.post("/auth/register", json={"name": "Asha", "email": "asha@example.com", "phone": "07700900777",
+                                       "password": "customer-pass-77"})
+    me = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    o = c.post("/orders", headers=me, json={"type": "collection", "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
+    assert o.status_code == 201, o.text
+    oid = o.json()["id"]
+    c.post(f"/orders/{oid}/dev-pay", headers=owner)
+    for step in ("accept", "start", "ready", "handed-over"):
+        assert c.post(f"/kitchen/orders/{oid}/{step}", headers=owner, json={}).status_code == 200, step
+
+    class SMTP:
+        sent: _t.ClassVar[list] = []
+
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            SMTP.sent.append(msg)
+
+    sender = notify.Sender(AppConfig(_env_file=None, smtp_host="smtp.example.com", smtp_user="u", smtp_password="p"),
+                           smtp_factory=SMTP)
+    with db._SessionLocal() as s:
+        assert notify.send_due(s, sender) >= 5  # every step still goes out as a notification (push, the page)
+    assert [m["Subject"] for m in SMTP.sent] == [f"Pure Vegi: Thanks for your order #{oid}"]
+
+
 def test_phone_collection_order(client):
     c = client
     owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
