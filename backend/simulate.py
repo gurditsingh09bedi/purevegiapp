@@ -114,10 +114,14 @@ def main():
     other = {k: v for k, v in col.results.items() if k not in {f[0] for f in FLOWS}}
     other_ok = sum(1 for v in other.values() if v[0] == "passed")
     print(f"\nBuilding blocks (prices, times, phones, emails, push): {other_ok}/{len(other)} checks passed")
+    for k, v in other.items():
+        if v[0] != "passed":
+            print(f"  [FAIL] {k} -> {v[1]}")
+    flows_bad = bad
     bad += len(other) - other_ok
     print("=" * 78)
-    print(f" {'READY' if bad == 0 else 'NOT READY'}: {len(FLOWS) - min(bad, len(FLOWS))}/{len(FLOWS)} flows ok, "
-          f"{took:.0f}s")
+    print(f" {'READY' if bad == 0 else 'NOT READY'}: {len(FLOWS) - flows_bad}/{len(FLOWS)} flows ok, "
+          f"{other_ok}/{len(other)} building blocks ok, {took:.0f}s")
     print("=" * 78)
     return 1 if bad else 0
 

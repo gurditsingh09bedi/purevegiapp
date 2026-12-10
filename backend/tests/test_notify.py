@@ -9,8 +9,22 @@ import pytest
 pytest.importorskip("pydantic_settings")
 pytest.importorskip("sqlalchemy")
 
-from app.config import AppConfig
+from app.config import AppConfig as _RealConfig
 from app.services.notify import Sender
+
+
+def AppConfig(**kw):
+    """Settings for a test: only what the test passes, never the developer's own .env file or PV_ variables."""
+    return _RealConfig(_env_file=None, **kw)
+
+
+@pytest.fixture(autouse=True)
+def _no_private_settings(monkeypatch):
+    import os
+
+    for key in list(os.environ):
+        if key.startswith("PV_"):
+            monkeypatch.delenv(key)
 
 
 def make_sender(reply: dict, seen: list, **cfg):
