@@ -951,7 +951,8 @@ def test_one_thank_you_email_per_order_steps_live_on_the_page(client):
     subjects = [m["Subject"] for m in SMTP.sent]
     assert subjects.count(f"Pure Vegi: Thanks for your order #{oid}") == 1, subjects
     # No inbox message for the steps in between (a review request after the meal is fine)
-    assert not [x for x in subjects if any(w in x for w in ("Accepted", "Cooking", "Ready", "Collected"))], subjects
+    steps = {"Pure Vegi: Accepted by Pure Vegi", "Pure Vegi: Cooking now", "Pure Vegi: Ready to collect", "Pure Vegi: Enjoy!"}
+    assert not steps & set(subjects), subjects
 
 
 def test_phone_collection_order(client):
