@@ -54,7 +54,8 @@ def create_table_intent(session, amount_pence: int, cfg: AppConfig) -> dict:
 def parse_webhook(payload: bytes, signature: str, cfg: AppConfig):
     if not cfg.stripe_webhook_secret:
         raise PaymentsNotConfigured("webhook secret missing")
-    return stripe.Webhook.construct_event(payload, signature, cfg.stripe_webhook_secret)
+    # .strip(): a space or new line copied along with the secret would make every check fail
+    return stripe.Webhook.construct_event(payload, signature, cfg.stripe_webhook_secret.strip())
 
 
 def refund_intent(intent_id: str, cfg: AppConfig, key: str) -> str | None:

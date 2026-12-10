@@ -144,8 +144,11 @@ async def stripe_webhook(
 ):
     try:
         event = payments.parse_webhook(await request.body(), stripe_signature, cfg)
-    except Exception:
+    except Exception as e:
+        # Say why in the log (e.g. "secret missing" or "signature doesn't match"), never the secret itself.
+        log.warning("Stripe webhook refused: %s: %s", type(e).__name__, str(e)[:200])
         raise HTTPException(400, "invalid webhook") from None
+    log.info("Stripe webhook: %s", event["type"])
     if event["type"] == "payment_intent.succeeded":
         intent = event["data"]["object"]
         received, currency = intent.get("amount_received") or intent.get("amount") or 0, (intent.get("currency") or "").lower()
