@@ -13,6 +13,9 @@ databases:
     region: frankfurt
     databaseName: purevegi
     user: purevegi
+    # No connections from the internet: only our own Render services (internal address) can reach it.
+    # To look inside it yourself later, add your own IP here for a few minutes, then remove it.
+    ipAllowList: []
 
 services:
   - type: web
