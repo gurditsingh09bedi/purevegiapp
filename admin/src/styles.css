@@ -582,6 +582,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .allergy-alert { background: #b3261e; color: #fff; font-weight: 800; padding: 6px 10px; border-radius: 8px; }
 
 .till-allergy button { transition: background .25s, color .25s, border-color .25s; }
-.allergy-open { animation: allergy-open .4s cubic-bezier(.2, .9, .25, 1); transform-origin: top; border-color: #b3261e !important; }
-@keyframes allergy-open { from { opacity: 0; transform: translateY(-6px) scaleY(.7); } to { opacity: 1; transform: none; } }
+.allergy-open { animation: allergy-shake .5s; border: 2px solid #b3261e !important; background: #fdecea !important; }
+@keyframes allergy-shake { 0% { opacity: 0; } 20%, 60% { transform: translateX(-6px); opacity: 1; } 40%, 80% { transform: translateX(6px); } }
+.till-allergy button.on.yes { animation: yes-pulse 1.4s ease-in-out infinite; }
+@keyframes yes-pulse { 50% { box-shadow: 0 0 0 6px rgba(179, 38, 30, .25); } }
 @media (prefers-reduced-motion: reduce) { .allergy-open { animation: none; } }

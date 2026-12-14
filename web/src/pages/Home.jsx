@@ -37,25 +37,11 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
     document.getElementById(`cat-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // Liquid highlight under the category buttons: it stretches from the old one to the new one, then settles.
+  // Keep the chosen category button in view.
   const navRef = useRef(null);
-  const blobRef = useRef(null);
-  const prevBtn = useRef(null);
   useEffect(() => {
-    const nav = navRef.current, blob = blobRef.current;
-    const btn = nav?.querySelector(`[data-cat="${active}"]`);
-    if (!btn || !blob) return undefined;
-    const to = { left: btn.offsetLeft, width: btn.offsetWidth };
-    const from = prevBtn.current;
-    prevBtn.current = to;
-    const place = (r) => { blob.style.left = `${r.left}px`; blob.style.width = `${r.width}px`; };
-    btn.scrollIntoView?.({ block: "nearest", inline: "center", behavior: "smooth" });
-    if (!from || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { place(to); return undefined; }
-    const l = Math.min(from.left, to.left), r = Math.max(from.left + from.width, to.left + to.width);
-    place({ left: l, width: r - l }); // stretch like a drop of liquid…
-    const t = setTimeout(() => place(to), 190); // …then pull in to the new one
-    return () => clearTimeout(t);
-  }, [active, menu.data]);
+    navRef.current?.querySelector(`[data-cat="${active}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [active]);
 
   // Cards float up as they scroll into view.
   const sectionRef = useRef(null);
@@ -81,7 +67,7 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
             <img src="/media/photo-spread.webp" alt="A Pure Vegi spread: wraps, pizza, burger, noodles, rice and fries" loading="lazy" decoding="async" />
           </picture>
           <div>
-            <h2>Vegan, vegetarian, egg-free, meat-free</h2>
+            <h2 className="drop-words" aria-label="Vegan, vegetarian, egg-free, meat-free">{["Vegan,", "vegetarian,", "egg-free,", "meat-free"].map((w, i) => <span key={w} aria-hidden="true" style={{ "--i": i }}>{w}</span>)}</h2>
             <p>Pizza, burgers, wraps, noodles, stir fry and sides. Vegan options on every page.</p>
           </div>
         </div>
@@ -99,7 +85,6 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
       {menu.data && (
         <>
           <nav className="cat-tabs" aria-label="Menu categories" ref={navRef}>
-            <span className="cat-blob" ref={blobRef} aria-hidden="true" />
             {menu.data.map((c) => (
               <button key={c.id} data-cat={c.id} className={active === c.id ? "on" : ""} aria-current={active === c.id ? "true" : undefined}
                 onClick={() => jump(c.id)}>{c.name}</button>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, myOrderTokens, orderHeaders, orderSocket, store } from "../api.js";
 import { NotifyCard } from "../components.jsx";
-import { confetti, liquidThanks } from "../fx.js";
+import { confetti, receiptThanks } from "../fx.js";
 import { clock, money } from "../format.js";
 import { Link, useApp } from "../state.jsx";
 
@@ -37,7 +37,7 @@ export default function Track({ id }) {
     try { flag = sessionStorage.getItem("pv_celebrate"); } catch { /* ignore */ }
     if (flag === String(order.id)) {
       try { sessionStorage.removeItem("pv_celebrate"); } catch { /* ignore */ }
-      setTimeout(() => liquidThanks().then(() => confetti()), 150);
+      setTimeout(() => receiptThanks().then(() => confetti()), 150);
     }
   }, [order]);
   const load = useCallback(() => {
@@ -98,8 +98,8 @@ export default function Track({ id }) {
       )}
 
       {!stopped && !unpaid && (
-        <div className="liquid-steps" style={{ "--fill": Math.max(0, current) / Math.max(1, steps.length - 1) }}>
-        <div className="tube" aria-hidden="true"><div className="tube-fill"><i /><i /><i /></div></div>
+        <>
+        <Road steps={steps} current={current} type={order.type} />
         <ol className="steps" aria-label="Order progress">
           {steps.map(([s, label], i) => (
             <li key={s} className={i < current ? "done" : i === current ? "now" : ""} aria-current={i === current ? "step" : undefined}>
@@ -109,7 +109,7 @@ export default function Track({ id }) {
             </li>
           ))}
         </ol>
-        </div>
+        </>
       )}
 
       {order.status === "out_for_delivery" && (
@@ -222,6 +222,25 @@ function CustomerReceipt({ order, restaurant }) {
         </form>
         {msg && <p className={msg.ok ? "ok-text" : "error"} role="status">{msg.text}</p>}
       </div>
+    </div>
+  );
+}
+
+
+// The order's journey as a little street: stops for each step, and a scooter (delivery), a paper bag
+// (collection) or a plate (table) that rides to the current stop. The pan on "cooking" sizzles.
+const RIDER = { delivery: "🛵", collection: "🛍️", dine_in: "🍽️" };
+function Road({ steps, current, type }) {
+  const at = Math.max(0, current) / Math.max(1, steps.length - 1);
+  return (
+    <div className="road" aria-hidden="true" style={{ "--at": at }}>
+      <div className="road-line"><div className="road-done" /></div>
+      {steps.map(([s], i) => (
+        <span key={s} className={`stop ${i < current ? "past" : ""} ${i === current ? "here" : ""}`} style={{ left: `${(i / Math.max(1, steps.length - 1)) * 100}%` }}>
+          {s === "preparing" ? "🍳" : i === steps.length - 1 ? "🏁" : ""}
+        </span>
+      ))}
+      <span className={`rider ${current === steps.length - 1 ? "arrived" : ""}`}>{RIDER[type] || "🛵"}</span>
     </div>
   );
 }

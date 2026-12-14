@@ -115,7 +115,7 @@ export function DishCard({ item, onOpen }) {
   return (
     <button className={`dish reveal ${sold ? "sold" : ""}`} onClick={() => !sold && onOpen(item)} disabled={sold} {...(sold ? {} : tiltProps())}
       aria-label={sold ? `${item.name}, sold out` : `${item.name}, ${money(item.price_pence)}. Add to basket`}>
-      <DishArt item={item} />
+      <div className="dish-art-wrap"><DishArt item={item} /><span className="steam-wisps" aria-hidden="true"><i /><i /><i /></span></div>
       <div className="dish-body">
         <div className="dish-top">
           <h3>{item.name}</h3>
