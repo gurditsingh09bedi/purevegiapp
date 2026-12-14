@@ -155,9 +155,13 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db), cfg: AppConfig = Depends(config)):
     # Password guessing: 60 tries per 10 min from one address, and 10 per 15 min for one account.
     hit(f"login-ip:{client_ip(request)}", 60, 600)
-    hit(f"login-email:{body.email.lower()}", 10, 900)
     email = body.email.strip().lower()
+    # Count on the normalised address: 'owner+1@...', ' OWNER@...' and 'o.wner@gmail' all reach the same account,
+    # so they must share one counter (before, each spelling got 10 fresh tries).
+    hit(f"login-email:{email_key(email)}", 10, 900)
     user = db.scalar(select(User).where(User.email == email)) or db.scalar(select(User).where(User.email_key == email_key(email)))
+    if user is not None:
+        hit(f"login-user:{user.id}", 10, 900)  # and per account, however the email was written
     if not user or not user.password_hash:
         verify_password(body.password, _DUMMY_HASH)  # same time taken, so nobody learns which emails exist
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):

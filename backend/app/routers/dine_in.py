@@ -1,5 +1,6 @@
 """Table bookings with deposit, and paying the table bill at the end."""
 
+import logging
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -33,6 +34,7 @@ from ..services import orders as svc
 from .orders import order_out
 
 router = APIRouter(tags=["dine-in"])
+log = logging.getLogger(__name__)
 
 
 def _tables(db: Session) -> list[rules.TableInfo]:
@@ -390,11 +392,24 @@ def test_pay_table(token: str, db: Session = Depends(get_db), s: RestaurantSetti
     return bill
 
 
-def mark_table_paid_online(db: Session, outbox: Outbox, session_id: int, s: RestaurantSettings, at: datetime) -> None:
-    """Called from the Stripe webhook when a table bill is paid."""
+def mark_table_paid_online(db: Session, outbox: Outbox, session_id: int, s: RestaurantSettings, at: datetime,
+                           received_pence: int | None = None) -> bool:
+    """Called from the Stripe webhook when a table bill is paid. Closes the table only if the payment covers the
+    bill as it stands NOW: more dishes may have been added after the guest opened the pay screen.
+    A short payment leaves the table open and puts it at the top of the till, so staff collect the rest."""
     ts = db.get(TableSession, session_id)
-    if ts is not None and ts.closed_at is None:
-        _close_paid(db, outbox, ts, "online", s, at)
+    if ts is None or ts.closed_at is not None:
+        return False
+    due = _bill(ts, s).due_pence
+    if received_pence is not None and received_pence < due:
+        log.error("Table session %s: paid %s online but %s is due now - table left open for the till",
+                  session_id, received_pence, due)
+        ts.pay_at_till_at = ts.pay_at_till_at or at
+        outbox.add("kitchen", {"event": "table_pay_at_till", "table_session_id": ts.id, "table_number": ts.table.number,
+                               "paid_online_pence": received_pence, "due_pence": due})
+        return False
+    _close_paid(db, outbox, ts, "online", s, at)
+    return True
 
 
 _STATUSES = "^(pending|confirmed|seated|declined|cancelled|no_show)$"

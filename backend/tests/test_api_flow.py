@@ -1045,3 +1045,65 @@ def test_move_the_setup_from_the_test_site_to_the_live_site(client):
                             "items": [{"menu_item_id": plain_item(c), "quantity": 1}]})
     assert c.post("/admin/transfer/import", headers=owner, json=setup).status_code == 409
     assert c.post("/admin/transfer/import", headers=owner, json={"x": 1}).status_code == 422
+
+
+def test_login_limit_cant_be_dodged_with_email_spellings_or_a_fake_ip(client):
+    """Security fix 1: 'owner+1@', ' OWNER@' and a made-up X-Forwarded-For all share one counter per account."""
+    c = client
+    spellings = [f"owner+{i}@purevegi.co.uk" for i in range(6)] + [" OWNER@purevegi.co.uk", "Owner@PureVegi.co.uk",
+                                                                     "owner+x@purevegi.co.uk", "owner+y@purevegi.co.uk"]
+    for i, email in enumerate(spellings):  # 10 wrong guesses, each with a different spelling and a different "IP"
+        r = c.post("/auth/login", json={"email": email, "password": "wrong-guess-1"},
+                   headers={"X-Forwarded-For": f"10.0.0.{i}"})
+        assert r.status_code == 401, r.text
+    r = c.post("/auth/login", json={"email": "owner+z@purevegi.co.uk", "password": "owner-pass-123"},
+               headers={"X-Forwarded-For": "10.0.0.99"})
+    assert r.status_code == 429, r.text  # locked for 15 minutes, even with the right password
+
+
+def test_client_ip_uses_cloudflare_header_not_x_forwarded_for():
+    from starlette.requests import Request
+
+    from app.ratelimit import client_ip
+
+    def req(headers):
+        return Request({"type": "http", "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+                        "client": ("10.1.2.3", 1234)})
+
+    assert client_ip(req({"True-Client-IP": "81.2.69.160", "X-Forwarded-For": "1.1.1.1, 81.2.69.160"})) == "81.2.69.160"
+    assert client_ip(req({"CF-Connecting-IP": "81.2.69.161"})) == "81.2.69.161"
+    assert client_ip(req({"X-Forwarded-For": "6.6.6.6"})) == "10.1.2.3"  # a visitor's own header is ignored
+
+
+def test_table_paid_online_with_an_old_smaller_amount_stays_open(client, monkeypatch):
+    """Security fix 2: the guest opens the pay screen, more dishes are added, then the old (smaller) payment lands."""
+    import json
+
+    from app.services import payments
+
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    t = c.get("/admin/tables", headers=owner).json()[1]
+    qr, item = t["qr_url"].split("/t/")[1], plain_item(c)
+    first = c.post("/till/orders", headers=owner, json={"table_id": t["id"], "pay_later": True,
+                                                          "items": [{"menu_item_id": item, "quantity": 1}]}).json()
+    bill = c.get(f"/tables/qr/{qr}/bill").json()
+    old_due, sid = bill["due_pence"], bill["table_session_id"]
+    c.post("/till/orders", headers=owner, json={"table_id": t["id"], "pay_later": True,
+                                                  "items": [{"menu_item_id": item, "quantity": 3}]})
+    assert c.get(f"/tables/qr/{qr}/bill").json()["due_pence"] > old_due
+    monkeypatch.setattr(payments, "parse_webhook", lambda body, sig, cfg: json.loads(body))
+
+    def hook(amount):
+        event = {"type": "payment_intent.succeeded", "data": {"object": {
+            "id": f"pi_table_{amount}", "amount_received": amount, "currency": "gbp",
+            "metadata": {"table_session_id": str(sid)}}}}
+        return c.post("/payments/stripe-webhook", json=event, headers={"Stripe-Signature": "t"})
+
+    assert hook(old_due).status_code == 200
+    bill = c.get(f"/tables/qr/{qr}/bill").json()
+    assert not bill["paid"] and bill["pay_at_till"], bill  # still open, and at the top of the till
+    assert first["id"]
+    assert hook(bill["due_pence"]).status_code == 200  # the full amount closes it
+    assert c.get(f"/tables/qr/{qr}/bill").status_code == 404  # closed: nothing open at this table

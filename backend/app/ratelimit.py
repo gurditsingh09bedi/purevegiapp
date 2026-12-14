@@ -28,6 +28,13 @@ def recent_events(seconds: int = 3600) -> list[tuple[float, str, str]]:
 
 
 def client_ip(request: Request) -> str:
+    """The visitor's real address. On Render, Cloudflare sits in front and sets True-Client-IP / CF-Connecting-IP,
+    which a visitor can't fake. X-Forwarded-For is NOT used: Render only appends to it, so anyone could
+    send their own value and dodge the per-address limits."""
+    for h in ("true-client-ip", "cf-connecting-ip"):
+        v = (request.headers.get(h) or "").strip()
+        if v:
+            return v[:64]
     return request.client.host if request.client else "unknown"
 
 

@@ -168,7 +168,7 @@ async def stripe_webhook(
         elif currency == "gbp" and (intent.get("metadata") or {}).get("table_session_id"):
             from .dine_in import mark_table_paid_online
 
-            mark_table_paid_online(db, outbox, int(intent["metadata"]["table_session_id"]), s, utcnow())
+            mark_table_paid_online(db, outbox, int(intent["metadata"]["table_session_id"]), s, utcnow(), received)
             db.commit()
     return {"received": True}
 
