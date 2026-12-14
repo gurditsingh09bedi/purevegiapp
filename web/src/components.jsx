@@ -402,10 +402,12 @@ export function AllergyQuestion({ value, details, onChange, onDetails, phone = "
         <button type="button" role="radio" aria-checked={value === true} className={value === true ? "on" : ""} onClick={() => onChange(true)}>Yes</button>
       </div>
       {value === true && (
-        <label className="field"><span className="field-label">Which allergy? (required)</span>
-          <input value={details} onChange={(e) => onDetails(e.target.value)} maxLength="300" required placeholder="e.g. peanuts, milk, sesame" /></label>
+        <div className="allergy-open">
+          <label className="field"><span className="field-label">Which allergy? (required)</span>
+            <input value={details} onChange={(e) => onDetails(e.target.value)} maxLength="300" required autoFocus placeholder="e.g. peanuts, milk, sesame" /></label>
+          <p className="small allergy-warn">Our kitchen handles nuts, milk, gluten and other allergens. Please also call us on {phone} before ordering so we can check every dish with you.</p>
+        </div>
       )}
-      {value === true && <p className="small notice">Our kitchen handles nuts, milk, gluten and other allergens. Please also call us on {phone} before ordering so we can check every dish with you.</p>}
     </div>
   );
 }

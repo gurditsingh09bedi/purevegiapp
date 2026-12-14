@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, myOrderTokens, orderHeaders, orderSocket, store } from "../api.js";
 import { NotifyCard } from "../components.jsx";
-import { confetti } from "../fx.js";
+import { confetti, liquidThanks } from "../fx.js";
 import { clock, money } from "../format.js";
 import { Link, useApp } from "../state.jsx";
 
@@ -37,7 +37,7 @@ export default function Track({ id }) {
     try { flag = sessionStorage.getItem("pv_celebrate"); } catch { /* ignore */ }
     if (flag === String(order.id)) {
       try { sessionStorage.removeItem("pv_celebrate"); } catch { /* ignore */ }
-      setTimeout(() => confetti(), 250);
+      setTimeout(() => liquidThanks().then(() => confetti()), 150);
     }
   }, [order]);
   const load = useCallback(() => {
@@ -98,6 +98,8 @@ export default function Track({ id }) {
       )}
 
       {!stopped && !unpaid && (
+        <div className="liquid-steps" style={{ "--fill": Math.max(0, current) / Math.max(1, steps.length - 1) }}>
+        <div className="tube" aria-hidden="true"><div className="tube-fill"><i /><i /><i /></div></div>
         <ol className="steps" aria-label="Order progress">
           {steps.map(([s, label], i) => (
             <li key={s} className={i < current ? "done" : i === current ? "now" : ""} aria-current={i === current ? "step" : undefined}>
@@ -107,6 +109,7 @@ export default function Track({ id }) {
             </li>
           ))}
         </ol>
+        </div>
       )}
 
       {order.status === "out_for_delivery" && (

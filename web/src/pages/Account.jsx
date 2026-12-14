@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, auth } from "../api.js";
 import { dayAndTime, money, STATUS_LABEL, TYPE_LABEL } from "../format.js";
+import { liquidBand } from "../liquid.js";
 import { Link, navigate, useApp, useLoad } from "../state.jsx";
 
 export default function Account() {
@@ -16,6 +17,38 @@ function SignIn({ onUser }) {
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
 
   const [sent, setSent] = useState(false);
+
+  // The liquid card: a green band flows across to swap "Log in" and "Create account".
+  const cardRef = useRef(null);
+  const svgRef = useRef(null);
+  const band = useRef(null);
+  const modeRef = useRef(mode);
+  const [moving, setMoving] = useState(false);
+  modeRef.current = mode;
+  const showsCard = mode !== "forgot";
+  const restFor = (m) => {
+    const narrow = (cardRef.current?.clientWidth || 0) < 760;
+    return narrow ? (m === "login" ? [0, 0] : [1, 1]) : (m === "login" ? [0, 0.46] : [0.54, 1]);
+  };
+  useEffect(() => {
+    if (!showsCard || !cardRef.current || !svgRef.current) return undefined;
+    const b = liquidBand(cardRef.current, svgRef.current, () => restFor(modeRef.current));
+    band.current = b;
+    const ro = new ResizeObserver(() => b.sync());
+    ro.observe(cardRef.current);
+    return () => { ro.disconnect(); b.stop(); band.current = null; };
+  }, [showsCard]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function flip() {
+    if (moving) return;
+    const to = mode === "login" ? "register" : "login";
+    setMoving(true);
+    setError("");
+    if (band.current) await band.current.swap(restFor(to), () => { modeRef.current = to; setMode(to); });
+    else setMode(to);
+    setMoving(false);
+    cardRef.current?.querySelector("input")?.focus({ preventScroll: true });
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -62,7 +95,18 @@ function SignIn({ onUser }) {
   }
 
   return (
-    <form className="page narrow" onSubmit={submit}>
+    <div className="page auth-page">
+    <div className={`auth-card ${mode}`} ref={cardRef}>
+      <svg className="auth-liquid" ref={svgRef} aria-hidden="true" />
+      <div className={`auth-side ${moving ? "off" : ""}`}>
+        <span className="auth-logo"><i />Pure Vegi</span>
+        <h2>{mode === "login" ? "Welcome back" : "Hello, friend"}</h2>
+        <p className="auth-tag">{mode === "login" ? "Thinking vegi? Think Pure Vegi." : "Vegan, vegetarian, egg-free, meat-free"}</p>
+        <p>{mode === "login" ? "Log in for faster checkout, your saved details and your order history."
+          : "Make an account in a minute: reorder in one tap and see every order in one place."}</p>
+        <button type="button" onClick={flip} disabled={moving}>{mode === "login" ? "Create an account" : "Log in"}</button>
+      </div>
+    <form className={`auth-form ${moving ? "off" : ""}`} onSubmit={submit}>
       <h1>{mode === "login" ? "Log in" : "Create your account"}</h1>
       <p className="muted">Save your details, see past orders and reorder in one tap. You can also order as a guest.</p>
       <section className="panel">
@@ -87,12 +131,14 @@ function SignIn({ onUser }) {
         {mode === "register" && <p className="muted small center">By creating an account you agree to our <Link to="/terms">terms</Link>. Read our <Link to="/privacy">privacy policy</Link>.</p>}
         <p className="center small">
           {mode === "login" ? "New here? " : "Already have an account? "}
-          <button type="button" className="linklike" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
+          <button type="button" className="linklike" onClick={flip} disabled={moving}>
             {mode === "login" ? "Create an account" : "Log in"}
           </button>
         </p>
       </section>
     </form>
+    </div>
+    </div>
   );
 }
 

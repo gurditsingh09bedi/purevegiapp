@@ -37,6 +37,26 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
     document.getElementById(`cat-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  // Liquid highlight under the category buttons: it stretches from the old one to the new one, then settles.
+  const navRef = useRef(null);
+  const blobRef = useRef(null);
+  const prevBtn = useRef(null);
+  useEffect(() => {
+    const nav = navRef.current, blob = blobRef.current;
+    const btn = nav?.querySelector(`[data-cat="${active}"]`);
+    if (!btn || !blob) return undefined;
+    const to = { left: btn.offsetLeft, width: btn.offsetWidth };
+    const from = prevBtn.current;
+    prevBtn.current = to;
+    const place = (r) => { blob.style.left = `${r.left}px`; blob.style.width = `${r.width}px`; };
+    btn.scrollIntoView?.({ block: "nearest", inline: "center", behavior: "smooth" });
+    if (!from || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { place(to); return undefined; }
+    const l = Math.min(from.left, to.left), r = Math.max(from.left + from.width, to.left + to.width);
+    place({ left: l, width: r - l }); // stretch like a drop of liquid…
+    const t = setTimeout(() => place(to), 190); // …then pull in to the new one
+    return () => clearTimeout(t);
+  }, [active, menu.data]);
+
   // Cards float up as they scroll into view.
   const sectionRef = useRef(null);
   useEffect(() => (menu.data && sectionRef.current ? reveal(sectionRef.current) : undefined), [menu.data, veganOnly]);
@@ -78,9 +98,11 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
       {menu.loading && !menu.data && <div className="skeleton-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton" />)}</div>}
       {menu.data && (
         <>
-          <nav className="cat-tabs" aria-label="Menu categories">
+          <nav className="cat-tabs" aria-label="Menu categories" ref={navRef}>
+            <span className="cat-blob" ref={blobRef} aria-hidden="true" />
             {menu.data.map((c) => (
-              <button key={c.id} className={active === c.id ? "on" : ""} onClick={() => jump(c.id)}>{c.name}</button>
+              <button key={c.id} data-cat={c.id} className={active === c.id ? "on" : ""} aria-current={active === c.id ? "true" : undefined}
+                onClick={() => jump(c.id)}>{c.name}</button>
             ))}
           </nav>
           {menu.data.map((c) => {

@@ -232,7 +232,7 @@ export default function Till() {
               <button type="button" role="radio" aria-checked={allergy === false} className={allergy === false ? "on" : ""} onClick={() => setAllergy(false)}>No</button>
               <button type="button" role="radio" aria-checked={allergy === true} className={allergy === true ? "on yes" : ""} onClick={() => setAllergy(true)}>Yes</button>
             </div>
-            {allergy === true && <input placeholder="Which allergy? e.g. peanuts, milk" value={allergyDetails} onChange={(e) => setAllergyDetails(e.target.value)} aria-label="Which food allergy" maxLength="300" />}
+            {allergy === true && <input className="allergy-open" autoFocus placeholder="Which allergy? e.g. peanuts, milk" value={allergyDetails} onChange={(e) => setAllergyDetails(e.target.value)} aria-label="Which food allergy" maxLength="300" />}
           </div>
           {isDelivery && drop?.fee !== undefined && <div className="till-sub"><span>Delivery ({drop.miles} miles)</span><span>{drop.fee ? money(drop.fee) : "Free"}</span></div>}
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>

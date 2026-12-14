@@ -2,7 +2,7 @@
 // rounds go straight to the kitchen, and the bill is paid at the end of the meal.
 import { useEffect, useRef, useState } from "react";
 import { api, myOrderTokens, orderHeaders, STRIPE_PK } from "../api.js";
-import { confetti } from "../fx.js";
+import { confetti, liquidThanks } from "../fx.js";
 import { loadStripe, PayStep } from "./Checkout.jsx";
 import { money, whenOpen } from "../format.js";
 import { Link, native, navigate, openNow, useApp } from "../state.jsx";
@@ -164,7 +164,7 @@ function TableBill({ token, number }) {
       const p = await api(`/tables/qr/${t}/pay`, { method: "POST" });
       if (p.dev_mode) {
         await api(`/tables/qr/${t}/test-pay`, { method: "POST" });
-        confetti();
+        liquidThanks("Thank you!", "Your bill is paid. See you again soon").then(() => confetti());
         setState({ done: true });
         return;
       }
@@ -184,7 +184,7 @@ function TableBill({ token, number }) {
     const { stripe, elements } = stripeRef.current;
     const { error } = await stripe.confirmPayment({ elements, confirmParams: { return_url: `${window.location.origin}/t/${t}` }, redirect: "if_required" });
     if (error) setState((x) => ({ ...x, paying: false, error: error.message }));
-    else { confetti(); setState({ done: true }); }
+    else { liquidThanks("Thank you!", "Your bill is paid. See you again soon").then(() => confetti()); setState({ done: true }); }
   }
 
   async function payAtTill() {
@@ -254,9 +254,8 @@ function PayAtTill({ order, number }) {
         setStatus(o.status);
         if (o.status !== "pending_payment") {
           clearInterval(t);
-          confetti();
           try { sessionStorage.setItem("pv_celebrate", String(order.id)); } catch { /* ignore */ }
-          setTimeout(() => navigate(`/order/${order.id}`), 1200);
+          setTimeout(() => navigate(`/order/${order.id}`), 300);
         }
       }).catch(() => {});
     }, 4000);

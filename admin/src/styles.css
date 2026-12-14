@@ -580,3 +580,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .till-allergy button.on { background: #023e32; border-color: #023e32; color: #fff; }
 .till-allergy button.on.yes { background: #b3261e; border-color: #b3261e; }
 .allergy-alert { background: #b3261e; color: #fff; font-weight: 800; padding: 6px 10px; border-radius: 8px; }
+
+.till-allergy button { transition: background .25s, color .25s, border-color .25s; }
+.allergy-open { animation: allergy-open .4s cubic-bezier(.2, .9, .25, 1); transform-origin: top; border-color: #b3261e !important; }
+@keyframes allergy-open { from { opacity: 0; transform: translateY(-6px) scaleY(.7); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .allergy-open { animation: none; } }
