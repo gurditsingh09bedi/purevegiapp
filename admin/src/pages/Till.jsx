@@ -17,6 +17,9 @@ export default function Till() {
   const [drop, setDrop] = useState(null); // phone orders: {phone, line1, line2, postcode, notes, lat, lng, fee, miles}
   const [panel, setPanel] = useState(null); // "customer" | "code" | "tables": pop-ups so the till fits one screen
   const [note, setNote] = useState("");
+  const [allergy, setAllergy] = useState(null); // "Any food allergy?" null = not asked yet
+  const [allergyDetails, setAllergyDetails] = useState("");
+  const allergyOk = allergy === false || (allergy === true && allergyDetails.trim().length > 1);
   const [picking, setPicking] = useState(null); // item being customised
   const [paying, setPaying] = useState(null); // "card" | "cash"
   const tables = useLoad(() => api("/till/tables"));
@@ -86,6 +89,7 @@ export default function Till() {
       body: {
         items: lines.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         service, payment_method: method === "tab" ? null : method, customer_name: name.trim(), notes: note.trim(),
+        allergy, allergy_details: allergy ? allergyDetails.trim() : "",
         ...(atTable ? { table_id: Number(tableId), pay_later: method === "tab" } : {}),
         cash_given_pence: method === "cash" ? cashGiven : null,
         ...(service === "collection" ? { customer_phone: drop.phone.trim() } : {}),
@@ -104,7 +108,7 @@ export default function Till() {
       setReceipt(sale);
     }
     setTableId("");
-    setLines([]); setName(""); setNote(""); setPaying(null); setDrop(null);
+    setLines([]); setName(""); setNote(""); setPaying(null); setDrop(null); setAllergy(null); setAllergyDetails("");
   }
 
   // A guest shows their 4-digit code (a QR scanner types it in and presses Enter).
@@ -134,6 +138,7 @@ export default function Till() {
   const customerReady = !phoneOrder || (name.trim() && drop?.phone?.trim() && (isCollection || deliveryReady));
   const why = !lines.length ? "Tap dishes to add them"
     : !customerReady ? (isDelivery && drop?.line1 && drop?.fee === undefined ? "Check the delivery postcode (Customer details)" : "Add the customer's details")
+    : !allergyOk ? (allergy ? "Write which food allergy" : "Ask the customer: any food allergy?")
     : "";
   const atTable = service === "eat_in" && !!tableId;
   const approvalCount = (approvals.data || []).length;
@@ -222,11 +227,17 @@ export default function Till() {
           <div className="till-inputs">
             {!phoneOrder && <input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Customer name" />}
             <input placeholder="Note for the whole order" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note for the whole order" />
+            <div className={`till-allergy ${allergyOk ? "" : "ask"}`} role="radiogroup" aria-label="Any food allergy?">
+              <span>Any food allergy?</span>
+              <button type="button" role="radio" aria-checked={allergy === false} className={allergy === false ? "on" : ""} onClick={() => setAllergy(false)}>No</button>
+              <button type="button" role="radio" aria-checked={allergy === true} className={allergy === true ? "on yes" : ""} onClick={() => setAllergy(true)}>Yes</button>
+            </div>
+            {allergy === true && <input placeholder="Which allergy? e.g. peanuts, milk" value={allergyDetails} onChange={(e) => setAllergyDetails(e.target.value)} aria-label="Which food allergy" maxLength="300" />}
           </div>
           {isDelivery && drop?.fee !== undefined && <div className="till-sub"><span>Delivery ({drop.miles} miles)</span><span>{drop.fee ? money(drop.fee) : "Free"}</span></div>}
           <div className="till-total"><span>Total</span><b>{money(total)}</b></div>
           {atTable && (
-            <button className="btn primary big tab-btn" disabled={!lines.length} onClick={() => complete("tab", null)}>🍽 Add to table {tableList.data?.find((t) => String(t.id) === String(tableId))?.number} bill · pay at the end</button>
+            <button className="btn primary big tab-btn" disabled={!lines.length || !allergyOk} onClick={() => complete("tab", null)}>🍽 Add to table {tableList.data?.find((t) => String(t.id) === String(tableId))?.number} bill · pay at the end</button>
           )}
           <div className="till-pay">
             <button className="btn primary big" disabled={!!why} onClick={() => setPaying("card")}>💳 Card{phoneOrder ? " (phone)" : ""}</button>
@@ -268,7 +279,7 @@ export default function Till() {
                 <div>
                   <b>Table {o.table_number}</b> · #{o.id}{o.customer_name ? ` · ${o.customer_name}` : ""} · {money(o.total_pence)}
                   <ul>{o.items.map((it, i) => <li key={i}>{it.quantity}× {it.name}{it.options.length ? ` (${it.options.map((x) => x.name).join(", ")})` : ""}{it.notes ? ` · “${it.notes}”` : ""}</li>)}</ul>
-                  {o.notes && <p className="muted small">Note: {o.notes}</p>}
+                  {o.notes && <p className={o.notes.startsWith("ALLERGY:") ? "allergy-alert" : "muted small"}>Note: {o.notes}</p>}
                 </div>
                 <div className="b-actions">
                   <button className="btn primary" onClick={() => approve(o, true)}>✅ Approve · to kitchen</button>

@@ -102,7 +102,7 @@ export function TableCheckout() {
         </ul>
         <div className="sum-row total"><span>This round</span><span>{money(subtotal)}</span></div>
         <label className="field"><span className="field-label">Your name (optional)</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="field"><span className="field-label">Note for the kitchen (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Spice level, no onions…" /></label>
+        <label className="field"><span className="field-label">Note for the kitchen (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="No onions, extra sauce…" /></label>
         <AllergyQuestion value={allergy} details={allergyDetails} onChange={setAllergy} onDetails={setAllergyDetails} />
         {error && <p className="error" role="alert">{error}</p>}
         <p className="pay-ask"><b>How would you like to pay?</b></p>

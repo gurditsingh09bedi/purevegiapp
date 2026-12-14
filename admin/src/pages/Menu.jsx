@@ -97,7 +97,7 @@ export default function Menu() {
                             </div>
                           </td>
                           <td>{money(it.price_pence)}</td>
-                          <td>{it.is_vegan && <span className="badge vegan">Vegan</span>}{it.spice_level > 0 && <span className="badge">{"Spice " + it.spice_level}</span>}</td>
+                          <td>{it.is_vegan && <span className="badge vegan">Vegan</span>}</td>
                           <td className="small">{it.allergens.join(", ") || "None listed"}</td>
                           <td>
                             <button className={`btn small ${it.is_available ? "ghost" : "danger"}`} onClick={() => toggleSoldOut(it)}>
@@ -157,11 +157,6 @@ function ItemEditor({ item, cats, onClose, onSaved }) {
           <Field label="Category">
             <select value={f.category_id} onChange={(e) => set("category_id")(e.target.value)}>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Spice level">
-            <select value={f.spice_level} onChange={(e) => set("spice_level")(e.target.value)}>
-              <option value="0">None</option><option value="1">Mild</option><option value="2">Medium</option><option value="3">Hot</option>
             </select>
           </Field>
         </div>

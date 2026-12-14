@@ -1163,3 +1163,15 @@ def test_menu_dec_2026_upgrade_moves_an_existing_live_menu():
         assert lassi.category_id == desserts.id and lassi.sort_order > 3
         assert db.get(models.Category, shakes.id).is_active is False
         assert not db.query(models.MenuItem).filter_by(name="Tandoori Paneer").one().option_groups
+
+
+def test_till_sale_keeps_the_allergy_answer(client):
+    c = client
+    owner = login(c, "owner@purevegi.co.uk", "owner-pass-123")
+    at_time(EVENING)
+    sale = {"items": [{"menu_item_id": plain_item(c), "quantity": 1}], "service": "takeaway", "payment_method": "cash"}
+    assert c.post("/till/orders", headers=owner, json={**sale, "allergy": True}).status_code == 422
+    r = c.post("/till/orders", headers=owner, json={**sale, "allergy": True, "allergy_details": "sesame"})
+    assert r.status_code == 201, r.text
+    assert r.json()["notes"].startswith("ALLERGY: sesame")
+    assert any("food allergy (sesame)" in e["note"] for e in r.json()["events"])

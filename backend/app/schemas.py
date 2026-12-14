@@ -486,6 +486,15 @@ class TillOrderIn(BaseModel):
     notes: str = Field("", max_length=500)
     cash_given_pence: int | None = Field(None, ge=0)
     discount_pence: int = Field(0, ge=0)
+    # Staff ask "any food allergy?" at the counter and on the phone, as on the website.
+    allergy: bool | None = None
+    allergy_details: str = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def _allergy(self) -> TillOrderIn:
+        if self.allergy and not self.allergy_details.strip():
+            raise ValueError("please write which food allergy, so the kitchen can check every dish")
+        return self
 
 
 class TablePaidIn(BaseModel):

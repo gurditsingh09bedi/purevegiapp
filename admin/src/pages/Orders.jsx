@@ -53,6 +53,7 @@ export default function Orders() {
                                   Subtotal {money(o.subtotal_pence)} · Delivery {money(o.delivery_fee_pence)} · Discount −{money(o.discount_pence)} · Tip {money(o.tip_pence)}
                                 </p>
                               )}
+                              {o.notes && <p className={o.notes.startsWith("ALLERGY:") ? "allergy-alert" : "muted"}>Order note: {o.notes}</p>}
                               {o.address && <p>Deliver to: {o.address.line1}, {o.address.postcode}{o.address.notes ? ` (${o.address.notes})` : ""}</p>}
                               {o.paid_at && unlocked && <button className="btn ghost small" onClick={() => setReceipt(o)}>🧾 Receipt (print or email)</button>}
                             </div>

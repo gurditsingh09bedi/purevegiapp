@@ -176,6 +176,19 @@ def _table_session(db: Session, token: str, cfg: AppConfig) -> TableSession:
     return session
 
 
+def allergy_notes(data) -> str:
+    """The order note with the customer's food allergy first, so the kitchen can't miss it."""
+    if getattr(data, "allergy", None):
+        return f"ALLERGY: {data.allergy_details.strip()}" + (f" | {data.notes}" if data.notes else "")
+    return data.notes
+
+
+def allergy_said(data) -> str:
+    """The customer's answer to "any food allergy?", kept on the order's timeline."""
+    return {True: f"customer said: food allergy ({data.allergy_details.strip()})",
+            False: "customer said: no food allergy"}.get(getattr(data, "allergy", None), "")
+
+
 def create_order(
     db: Session,
     outbox: Outbox,
@@ -212,8 +225,7 @@ def create_order(
         status=order_flow.initial_status(data.type),
         customer_name=data.customer_name or (user.name if user else ""),
         customer_phone=data.customer_phone or (user.phone or "" if user else ""),
-        notes=(f"ALLERGY: {data.allergy_details.strip()}" + (f" | {data.notes}" if data.notes else "")) if data.allergy
-        else data.notes,
+        notes=allergy_notes(data),
         push_token=data.push_token,
         customer_email=data.customer_email or None,
         tip_pence=data.tip_pence,
@@ -256,10 +268,9 @@ def create_order(
 
     db.add(order)
     db.flush()
-    said = {True: f"customer said: food allergy ({data.allergy_details.strip()})", False: "customer said: no food allergy",
-            None: ""}[data.allergy]
     _record(db, order, order.status, user, now,
-            note="; ".join(n for n in ("pay at the end: waiting for the cashier" if order.bill_later else "", said) if n))
+            note="; ".join(n for n in ("pay at the end: waiting for the cashier" if order.bill_later else "",
+                                       allergy_said(data)) if n))
     if order.bill_later:
         outbox.add("kitchen", {"event": "approval_needed", "order_id": order.id,
                                "table_number": order.table_session.table.number if order.table_session else None})
@@ -389,7 +400,7 @@ def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: 
         service=data.service, payment_method=data.payment_method,
         customer_name=data.customer_name.strip() or ("Eat in" if data.service == "eat_in" else "Takeaway"),
         customer_phone=uk_phone_or_raw(data.customer_phone) if data.customer_phone else "",
-        notes=data.notes, items=lines, subtotal_pence=subtotal, discount_pence=discount,
+        notes=allergy_notes(data), items=lines, subtotal_pence=subtotal, discount_pence=discount,
         total_pence=subtotal - discount, paid_at=now, delivery_fee_pence=0, tip_pence=0, extra_minutes=0,
     )
     if data.table_id is not None and phone_order:
@@ -425,7 +436,8 @@ def create_till_order(db: Session, outbox: Outbox, data, actor: User, settings: 
     db.add(order)
     db.flush()
     _record(db, order, Status.PLACED, actor, now,
-            note="till · on the table's bill" if data.pay_later else f"till · {data.payment_method}")
+            note="; ".join(n for n in ("till · on the table's bill" if data.pay_later else f"till · {data.payment_method}",
+                                       allergy_said(data)) if n))
     _broadcast(outbox, order, settings)
     if settings.auto_accept:
         accept(db, outbox, order, None, settings, now, actor)

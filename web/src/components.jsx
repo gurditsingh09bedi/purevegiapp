@@ -101,7 +101,6 @@ export function Modal({ onClose, label, children, wide }) {
   );
 }
 
-const SPICE = ["", "Mild", "Medium", "Hot"];
 
 export function DishArt({ item, big }) {
   if (item.image_url) return <img className={`dish-img ${big ? "big" : ""}`} src={photoUrl(item.image_url)} alt={item.name} loading="lazy" />;
@@ -126,7 +125,6 @@ export function DishCard({ item, onOpen }) {
         <div className="tags">
           {item.is_vegan && <span className="tag vegan">Vegan</span>}
           {!item.is_vegan && canBeVegan(item) && <span className="tag vegan">Vegan option</span>}
-          {item.spice_level > 0 && <span className="tag spice">{SPICE[item.spice_level]}</span>}
           {sold && <span className="tag sold">Sold out today</span>}
         </div>
       </div>
@@ -173,7 +171,6 @@ export function ItemModal({ item, onClose }) {
       {item.description && <p className="muted">{item.description}</p>}
       <div className="tags">
         {item.is_vegan && <span className="tag vegan">Vegan</span>}
-        {item.spice_level > 0 && <span className="tag spice">{SPICE[item.spice_level]}</span>}
       </div>
       <p className="allergen-line">
         {item.allergens.length

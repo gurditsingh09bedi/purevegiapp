@@ -290,7 +290,7 @@ function Ticket({ t, now, delays, act, deliveryMins, prepMins }) {
           </li>
         ))}
       </ul>
-      {o.notes && <p className="note">Order note: “{o.notes}”</p>}
+      {o.notes && <p className={o.notes.startsWith("ALLERGY:") ? "note allergy-alert" : "note"}>Order note: “{o.notes}”</p>}
 
       <div className="actions">
         {o.status === "placed" && !rejecting && (() => {

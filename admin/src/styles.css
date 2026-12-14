@@ -571,3 +571,12 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 .approve-row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .approve-row ul { margin: 6px 0; padding-left: 18px; }
 @media (prefers-reduced-motion: reduce) { .btn.pulse { animation: none; } }
+
+/* Till: "Any food allergy?" must be answered before a sale */
+.till-allergy { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; }
+.till-allergy span { flex: 1; }
+.till-allergy.ask span { color: #8a5a0e; }
+.till-allergy button { font: inherit; min-height: 36px; padding: 4px 16px; border-radius: 999px; border: 1px solid #c9c2ad; background: #fff; cursor: pointer; }
+.till-allergy button.on { background: #023e32; border-color: #023e32; color: #fff; }
+.till-allergy button.on.yes { background: #b3261e; border-color: #b3261e; }
+.allergy-alert { background: #b3261e; color: #fff; font-weight: 800; padding: 6px 10px; border-radius: 8px; }
