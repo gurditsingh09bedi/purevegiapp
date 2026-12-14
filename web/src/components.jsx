@@ -5,6 +5,9 @@ import { money, whenOpen } from "./format.js";
 import { BusinessDetails } from "./pages/Legal.jsx";
 import { Link, navigate, openNow, useApp } from "./state.jsx";
 
+/** A dish that has a "Vegan option" choice (e.g. vegan cheese on a pizza). */
+export const canBeVegan = (item) => item.option_groups.some((g) => g.name === "Vegan option" && g.options.some((o) => o.is_available !== false));
+
 // Shown while we're closed: you can still order, for later.
 // Shown when we're not taking online orders right now: delivery runs Fri-Sun 5-10pm,
 // collection while the restaurant is open.
@@ -122,6 +125,7 @@ export function DishCard({ item, onOpen }) {
         {item.description && <p className="dish-desc">{item.description}</p>}
         <div className="tags">
           {item.is_vegan && <span className="tag vegan">Vegan</span>}
+          {!item.is_vegan && canBeVegan(item) && <span className="tag vegan">Vegan option</span>}
           {item.spice_level > 0 && <span className="tag spice">{SPICE[item.spice_level]}</span>}
           {sold && <span className="tag sold">Sold out today</span>}
         </div>
@@ -174,7 +178,7 @@ export function ItemModal({ item, onClose }) {
       <p className="allergen-line">
         {item.allergens.length
           ? <><b>Allergens:</b> {item.allergens.join(", ")}. Please tell us about any allergy before ordering.</>
-          : <><b>Allergies?</b> Please ask us about ingredients before ordering: call 0121 554 7949 or add a note.</>}
+          : <><b>Allergies?</b> You'll be asked at checkout. Questions about ingredients: call 0121 554 7949.</>}
       </p>
 
       {visible.map((g) => (
@@ -388,3 +392,25 @@ export function TabBar({ path }) {
     </nav>
   );
 }
+
+
+/** "Does anyone in this order have a food allergy?" Must be answered before ordering; "Yes" needs the details.
+ *  value: null (not answered) | true | false. */
+export function AllergyQuestion({ value, details, onChange, onDetails, phone = "0121 554 7949" }) {
+  return (
+    <div className="field allergy-q">
+      <span className="field-label">Does anyone in this order have a food allergy? (required)</span>
+      <div className="seg small" role="radiogroup" aria-label="Food allergy">
+        <button type="button" role="radio" aria-checked={value === false} className={value === false ? "on" : ""} onClick={() => onChange(false)}>No</button>
+        <button type="button" role="radio" aria-checked={value === true} className={value === true ? "on" : ""} onClick={() => onChange(true)}>Yes</button>
+      </div>
+      {value === true && (
+        <label className="field"><span className="field-label">Which allergy? (required)</span>
+          <input value={details} onChange={(e) => onDetails(e.target.value)} maxLength="300" required placeholder="e.g. peanuts, milk, sesame" /></label>
+      )}
+      {value === true && <p className="small notice">Our kitchen handles nuts, milk, gluten and other allergens. Please also call us on {phone} before ordering so we can check every dish with you.</p>}
+    </div>
+  );
+}
+
+export const allergyAnswered = (value, details) => value === false || (value === true && details.trim().length > 1);

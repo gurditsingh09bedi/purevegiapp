@@ -7,6 +7,7 @@ import { loadStripe, PayStep } from "./Checkout.jsx";
 import { money, whenOpen } from "../format.js";
 import { Link, native, navigate, openNow, useApp } from "../state.jsx";
 import { MenuSection } from "./Home.jsx";
+import { AllergyQuestion, allergyAnswered } from "../components.jsx";
 
 export function TableMenu({ token }) {
   const { table, setTable, count, setCartOpen, restaurant } = useApp();
@@ -52,6 +53,8 @@ export function TableCheckout() {
   const { cart, subtotal, table, clear } = useApp();
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
+  const [allergy, setAllergy] = useState(null);
+  const [allergyDetails, setAllergyDetails] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [placed, setPlaced] = useState(null); // {order, how: "online" | "till"}
@@ -64,6 +67,10 @@ export function TableCheckout() {
   if (!cart.length) return <div className="page narrow"><p className="muted">Nothing added yet.</p><Link to={`/t/${table.token}`} className="btn primary">Back to the menu</Link></div>;
 
   async function send(how) {
+    if (!allergyAnswered(allergy, allergyDetails)) {
+      setError("Please answer the food allergy question first.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -71,6 +78,7 @@ export function TableCheckout() {
         method: "POST",
         body: {
           type: "dine_in", table_token: table.token, customer_name: name.trim(), notes: notes.trim(), pay_later: how === "later",
+          allergy, allergy_details: allergy ? allergyDetails.trim() : "",
           push_token: native()?.pushToken || null,
           items: cart.map((l) => ({ menu_item_id: l.itemId, quantity: l.quantity, option_ids: l.optionIds, notes: l.notes || "" })),
         },
@@ -94,7 +102,8 @@ export function TableCheckout() {
         </ul>
         <div className="sum-row total"><span>This round</span><span>{money(subtotal)}</span></div>
         <label className="field"><span className="field-label">Your name (optional)</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="field"><span className="field-label">Note for the kitchen (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Allergies, spice level…" /></label>
+        <label className="field"><span className="field-label">Note for the kitchen (optional)</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Spice level, no onions…" /></label>
+        <AllergyQuestion value={allergy} details={allergyDetails} onChange={setAllergy} onDetails={setAllergyDetails} />
         {error && <p className="error" role="alert">{error}</p>}
         <p className="pay-ask"><b>How would you like to pay?</b></p>
         <div className="bill-actions three">

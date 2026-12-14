@@ -41,13 +41,14 @@ SIZES = [('7" (4 slices)', "7"), ('10" (6 slices)', "10"), ('14" (10 slices)', "
 TOPPING_PRICE = {"7": 40, "10": 80, "14": 120}
 
 
-def pizza_groups(p7, p10, p14):
+def pizza_groups(p7, p10, p14, vegan_option=True):
     """Size sets the price; extra toppings cost 40p / 80p / £1.20 each depending on the size."""
     groups = [
         {"name": "Size", "min": 1, "max": 1,
          "options": [(SIZES[0][0], 0), (SIZES[1][0], p10 - p7), (SIZES[2][0], p14 - p7)]},
-        {"name": "Vegan option", "min": 0, "max": 1, "options": [("Make it vegan (vegan cheese)", 100)]},
     ]
+    if vegan_option:
+        groups.append({"name": "Vegan option", "min": 0, "max": 1, "options": [("Make it vegan (vegan cheese)", 100)]})
     for label, inch in SIZES:
         price = TOPPING_PRICE[inch]
         groups.append({"name": f"Extra toppings ({price}p each)" if price < 100 else "Extra toppings (£1.20 each)",
@@ -56,8 +57,13 @@ def pizza_groups(p7, p10, p14):
     return groups
 
 
+# Paneer is cheese: these pizzas can't be made vegan.
+NOT_VEGAN_PIZZAS = {"Tandoori Paneer"}
+
+
 def pizza(name, desc, p7, p10, p14, spice=0):
-    return {"name": name, "description": desc, "price": p7, "spice": spice, "groups": pizza_groups(p7, p10, p14)}
+    return {"name": name, "description": desc, "price": p7, "spice": spice,
+            "groups": pizza_groups(p7, p10, p14, vegan_option=name not in NOT_VEGAN_PIZZAS)}
 
 
 def regular_large(reg, large):
@@ -189,8 +195,6 @@ MENU = [
         {"name": "Chocolate Muffin or Concrete Cake with Custard", "price": 399,
          "groups": [{"name": "Choose", "min": 1, "max": 1, "options": [("Chocolate muffin", 0), ("Concrete cake", 0)]}]},
         {"name": "Cookie Dough", "price": 399, "description": "Served with a scoop of vanilla ice cream"},
-    ]),
-    ("Shakes & Lassi", [
         {"name": "Milkshake", "price": 299, "groups": [{"name": "Flavour", "min": 1, "max": 1, "options": [
             ("Vanilla", 0), ("Strawberry", 0), ("Oreo", 100), ("Kinder Bueno", 100), ("Mango", 100), ("Ferrero Rocher", 100)]}]},
         {"name": "Bring Your Own Chocolate Shake", "price": 399,

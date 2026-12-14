@@ -247,6 +247,10 @@ class OrderCreate(BaseModel):
     # table orders: "pay at the end" (open tab). The cashier approves it before it reaches the kitchen.
     pay_later: bool = False
     customer_email: str | None = Field(None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    # "Does anyone in this order have a food allergy?" asked at checkout. The answer is kept on the order's timeline.
+    # None = not asked (older app); True needs allergy_details.
+    allergy: bool | None = None
+    allergy_details: str = Field("", max_length=300)
 
     @field_validator("customer_phone")
     @classmethod
@@ -259,6 +263,8 @@ class OrderCreate(BaseModel):
             raise ValueError("delivery orders need an address")
         if self.type is OrderType.DINE_IN and not self.table_token:
             raise ValueError("dine-in orders need the table QR token")
+        if self.allergy and not self.allergy_details.strip():
+            raise ValueError("please tell us which food allergy, so the kitchen can check every dish")
         return self
 
 

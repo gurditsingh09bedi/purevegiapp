@@ -1110,3 +1110,56 @@ def test_table_paid_online_with_an_old_smaller_amount_stays_open(client, monkeyp
     assert first["id"]
     assert hook(bill["due_pence"]).status_code == 200  # the full amount closes it
     assert c.get(f"/tables/qr/{qr}/bill").status_code == 404  # closed: nothing open at this table
+
+
+def test_allergy_question_is_kept_on_the_order(client):
+    """Checkout asks "food allergy?": Yes needs the details (shown to the kitchen), and both answers are recorded."""
+    c = client
+    at_time(EVENING)
+    base = {"type": "collection", "customer_name": "A", "customer_phone": "07700900557",
+            "items": [{"menu_item_id": plain_item(c), "quantity": 1}]}
+    assert c.post("/orders", json={**base, "allergy": True, "allergy_details": " "}).status_code == 422
+    yes = c.post("/orders", json={**base, "allergy": True, "allergy_details": "peanuts", "notes": "extra crispy"}).json()
+    assert yes["notes"] == "ALLERGY: peanuts | extra crispy"
+    assert any("food allergy (peanuts)" in (e.get("note") or "") for e in yes["events"]), yes["events"]
+    no = c.post("/orders", json={**base, "allergy": False}).json()
+    assert no["notes"] == "" and any("no food allergy" in (e.get("note") or "") for e in no["events"])
+
+
+def test_menu_dec_2026_shakes_in_desserts_and_no_vegan_tandoori_paneer(client):
+    menu = {cat["name"]: cat for cat in client.get("/menu").json()}
+    assert "Shakes & Lassi" not in menu
+    assert {"Milkshake", "Mango Lassi"} <= {i["name"] for i in menu["Desserts"]["items"]}
+    pizzas = {i["name"]: i for i in menu["Pizzas"]["items"]}
+    has_vegan = lambda i: any(g["name"] == "Vegan option" for g in i["option_groups"])  # noqa: E731
+    assert not has_vegan(pizzas["Tandoori Paneer"]) and has_vegan(pizzas["Margarita"])
+
+
+def test_menu_dec_2026_upgrade_moves_an_existing_live_menu():
+    """The live site was seeded with the old menu: the one-off upgrade fixes it in place."""
+    pytest.importorskip("sqlalchemy")
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app import models, upgrades
+
+    engine = create_engine("sqlite://")
+    models.Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        desserts, shakes, pizzas = (models.Category(name=n, sort_order=i) for i, n in
+                                    enumerate(["Desserts", "Shakes & Lassi", "Pizzas"]))
+        db.add_all([desserts, shakes, pizzas])
+        db.flush()
+        db.add_all([models.MenuItem(category_id=desserts.id, name="Cookie Dough", price_pence=399, sort_order=3),
+                    models.MenuItem(category_id=shakes.id, name="Mango Lassi", price_pence=349, sort_order=1)])
+        paneer = models.MenuItem(category_id=pizzas.id, name="Tandoori Paneer", price_pence=599)
+        paneer.option_groups.append(models.OptionGroup(name="Vegan option", min_choices=0, max_choices=1, sort_order=1,
+                                                       options=[models.Option(name="Make it vegan", price_pence=100)]))
+        db.add(paneer)
+        db.flush()
+        upgrades._menu_dec_2026(db, None)
+        db.commit()
+        lassi = db.query(models.MenuItem).filter_by(name="Mango Lassi").one()
+        assert lassi.category_id == desserts.id and lassi.sort_order > 3
+        assert db.get(models.Category, shakes.id).is_active is False
+        assert not db.query(models.MenuItem).filter_by(name="Tandoori Paneer").one().option_groups

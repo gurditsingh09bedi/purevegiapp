@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, lookupPostcode, myOrderTokens, orderHeaders, STRIPE_PK } from "../api.js";
 import { money, whenOpen } from "../format.js";
 import { BusyMeter, useKitchenLoad } from "../extras.jsx";
+import { AllergyQuestion, allergyAnswered } from "../components.jsx";
 import { Link, native, navigate, openNow, useApp } from "../state.jsx";
 
 const TIPS = [0, 100, 200, 300];
@@ -24,6 +25,8 @@ export default function Checkout() {
   const [promo, setPromo] = useState("");
   const [tip, setTip] = useState(0);
   const [notes, setNotes] = useState("");
+  const [allergy, setAllergy] = useState(null); // null = not answered yet
+  const [allergyDetails, setAllergyDetails] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState(null);
@@ -76,7 +79,7 @@ export default function Checkout() {
   const fee = type === "delivery" && quote ? quote.fee_pence : 0;
   const total = subtotal + fee + tip;
   const belowMin = type === "delivery" && d && subtotal < d.min_order_pence;
-  const ready = canOrder && name.trim() && phone.trim().length >= 10 &&
+  const ready = canOrder && name.trim() && phone.trim().length >= 10 && allergyAnswered(allergy, allergyDetails) &&
     (type === "collection" ? true : quote && line1.trim() && !belowMin);
 
   async function placeOrder(e) {
@@ -89,6 +92,8 @@ export default function Checkout() {
       customer_phone: phone.trim(),
       customer_email: email.trim() || null,
       notes: notes.trim(),
+      allergy,
+      allergy_details: allergy ? allergyDetails.trim() : "",
       tip_pence: tip,
       promo_code: promo.trim() || null,
       push_token: native()?.pushToken || null,
@@ -228,10 +233,12 @@ export default function Checkout() {
           {promo && <p className="muted small">Your offer is applied when you place the order.</p>}
           {belowMin && <p className="notice">Minimum order for delivery is {money(d.min_order_pence)}.</p>}
           {error && <p className="error" role="alert">{error}</p>}
-          <p className="small allergy-line">🥜 <b>Food allergy?</b> Please call us on {restaurant?.phone || "0121 554 7949"} before ordering, and add it to your notes. <Link to="/allergens">Allergen info</Link></p>
+          <AllergyQuestion value={allergy} details={allergyDetails} onChange={setAllergy} onDetails={setAllergyDetails}
+            phone={restaurant?.phone || "0121 554 7949"} />
+          <p className="small allergy-line"><Link to="/allergens">Allergen info for every dish</Link></p>
           <button className="btn primary wide big" disabled={!ready || busy}>{busy ? "Placing order…" : "Place order and pay"}</button>
           <p className="muted small center">By placing your order you agree to our <Link to="/terms">terms</Link>. See how we use your details in our <Link to="/privacy">privacy policy</Link>.</p>
-          {!ready && !busy && <p className="muted small center">{!canOrder ? (type === "delivery" ? "Delivery is closed right now." : "We're closed right now.") : type === "delivery" && !quote ? "Check your postcode to continue." : "Fill in your details to continue."}</p>}
+          {!ready && !busy && <p className="muted small center">{!canOrder ? (type === "delivery" ? "Delivery is closed right now." : "We're closed right now.") : type === "delivery" && !quote ? "Check your postcode to continue." : !allergyAnswered(allergy, allergyDetails) ? "Please answer the food allergy question." : "Fill in your details to continue."}</p>}
         </aside>
       </div>
     </form>

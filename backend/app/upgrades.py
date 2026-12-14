@@ -83,9 +83,29 @@ def _identity(db, s) -> None:
     db.flush()
 
 
+def _menu_dec_2026(db, s) -> None:
+    """Dec 2026: shakes and lassi are listed under Desserts; Tandoori Paneer pizza has no vegan option (paneer)."""
+    from .menu_data import NOT_VEGAN_PIZZAS
+
+    cats = {c.name: c for c in db.scalars(select(models.Category)).all()}
+    shakes, desserts = cats.get("Shakes & Lassi"), cats.get("Desserts")
+    if shakes and desserts and shakes.id != desserts.id:
+        last = max((i.sort_order or 0 for i in desserts.items), default=0)
+        for n, item in enumerate(sorted(shakes.items, key=lambda i: (i.sort_order or 0, i.id)), start=1):
+            item.category_id, item.sort_order = desserts.id, last + n
+        shakes.is_active = False
+    for item in db.scalars(select(models.MenuItem).where(models.MenuItem.name.in_(NOT_VEGAN_PIZZAS))).all():
+        if item.category and "pizza" in item.category.name.lower():
+            for g in [g for g in item.option_groups if g.name == "Vegan option"]:
+                item.option_groups.remove(g)
+                db.delete(g)
+    db.flush()
+
+
 UPGRADES = [("sauces-2026-11", lambda db, s: _sauces(db)), ("service-2026-11", _nov_2026_service),
             ("delivery-hours-2026-11", _delivery_every_day), ("google-review-2026-11", _google_review_link),
-            ("google-review-form-2026-11", _google_review_form), ("identity-2026-12", _identity)]
+            ("google-review-form-2026-11", _google_review_form), ("identity-2026-12", _identity),
+            ("menu-2026-12", _menu_dec_2026)]
 
 
 def apply(db) -> list[str]:

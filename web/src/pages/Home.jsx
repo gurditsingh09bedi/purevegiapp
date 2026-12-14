@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { ClosedBanner, DishCard, ItemModal } from "../components.jsx";
+import { canBeVegan, ClosedBanner, DishCard, ItemModal } from "../components.jsx";
 import { money } from "../format.js";
 import { BusyMeter, ReviewsStrip, TodaysSpecial } from "../extras.jsx";
 import FoodFilm from "../FoodFilm.jsx";
@@ -61,7 +61,7 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
             <img src="/media/photo-spread.webp" alt="A Pure Vegi spread: wraps, pizza, burger, noodles, rice and fries" loading="lazy" decoding="async" />
           </picture>
           <div>
-            <h2>Everything you love, all vegetarian</h2>
+            <h2>Vegan, vegetarian, egg-free, meat-free</h2>
             <p>Pizza, burgers, wraps, noodles, stir fry and sides. Vegan options on every page.</p>
           </div>
         </div>
@@ -84,7 +84,7 @@ export function MenuSection({ heading = "Our menu", banner = false }) {
             ))}
           </nav>
           {menu.data.map((c) => {
-            const items = c.items.filter((i) => !veganOnly || i.is_vegan);
+            const items = c.items.filter((i) => !veganOnly || i.is_vegan || canBeVegan(i));
             if (!items.length) return null;
             return (
               <div key={c.id} id={`cat-${c.id}`} className="cat-block">
