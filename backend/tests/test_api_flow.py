@@ -1049,7 +1049,10 @@ def test_move_the_setup_from_the_test_site_to_the_live_site(client):
 
 def test_login_limit_cant_be_dodged_with_email_spellings_or_a_fake_ip(client):
     """Security fix 1: 'owner+1@', ' OWNER@' and a made-up X-Forwarded-For all share one counter per account."""
+    from app import ratelimit
+
     c = client
+    ratelimit.reset_all()  # the fixture's own owner login already counted once
     spellings = [f"owner+{i}@purevegi.co.uk" for i in range(6)] + [" OWNER@purevegi.co.uk", "Owner@PureVegi.co.uk",
                                                                      "owner+x@purevegi.co.uk", "owner+y@purevegi.co.uk"]
     for i, email in enumerate(spellings):  # 10 wrong guesses, each with a different spelling and a different "IP"
